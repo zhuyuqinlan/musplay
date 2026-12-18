@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/network_providers.dart';
 import 'repositories/audio_stream_repository.dart';
 import 'repositories/auth_repository.dart';
+import 'repositories/user_content_repository.dart';
 import 'repositories/video_repository.dart';
 import 'services/auth_api.dart';
 import 'services/play_url_api.dart';
+import 'services/user_content_api.dart';
 import 'services/video_api.dart';
 
 final authApiProvider = Provider<AuthApi>(
@@ -18,6 +20,10 @@ final videoApiProvider = Provider<VideoApi>(
 
 final playUrlApiProvider = Provider<PlayUrlApi>(
   (ref) => PlayUrlApi(ref.watch(bilibiliApiClientProvider)),
+);
+
+final userContentApiProvider = Provider<UserContentApi>(
+  (ref) => UserContentApi(ref.watch(bilibiliApiClientProvider)),
 );
 
 final authRepositoryProvider = Provider<AuthRepository>(
@@ -36,4 +42,8 @@ final videoRepositoryProvider = Provider<VideoRepository>(
     videoApi: ref.watch(videoApiProvider),
     audioStreams: ref.watch(audioStreamRepositoryProvider),
   ),
+);
+
+final userContentRepositoryProvider = Provider<UserContentRepository>(
+  (ref) => UserContentRepository(api: ref.watch(userContentApiProvider)),
 );

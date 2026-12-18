@@ -11,6 +11,7 @@ import '../features/playlist/presentation/playlists_page.dart';
 import '../features/search/presentation/search_page.dart';
 import '../features/search/presentation/video_detail_page.dart';
 import '../features/settings/presentation/settings_page.dart';
+import '../features/space/presentation/space_page.dart';
 import 'layout/app_shell.dart';
 import 'navigation/app_destination.dart';
 
@@ -40,6 +41,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => VideoDetailPage(
           routeId: state.pathParameters['routeId']!,
           page: int.tryParse(state.uri.queryParameters['p'] ?? ''),
+        ),
+      ),
+      GoRoute(
+        path: '/space/:mid',
+        builder: (context, state) => SpacePage(
+          mid: int.tryParse(state.pathParameters['mid'] ?? '') ?? 0,
         ),
       ),
     ],

@@ -101,7 +101,7 @@ class _HeroCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppTokens.radiusFull),
                 ),
                 child: Text(
-                  '阶段 3 · 播放器',
+                  '阶段 6 · 完整版',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: appColors.onAccent,
                     fontWeight: FontWeight.w600,
@@ -119,7 +119,7 @@ class _HeroCard extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Text(
-                  '基于 Flutter 构建的跨平台 Bilibili 音频播放器，目标平台为 Windows、Linux 与 Android。',
+                  '基于 Flutter 构建的跨平台 Bilibili 音频播放器，支持 Windows、Linux 与 Android，涵盖音乐管理、下载离线播放与平台集成。',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: appColors.onAccent.withValues(alpha: 0.82),
                     height: 1.5,
@@ -217,9 +217,9 @@ class _ProgressCard extends StatelessWidget {
     (1, '项目基础', '已完成：工程初始化、依赖、目录结构、主题、响应式布局与导航'),
     (2, 'Bilibili API', '已完成：网络层、WBI 签名、扫码登录、用户信息、搜索、视频信息与音频流解析'),
     (3, '播放器', '已完成：统一播放接口、队列、循环/随机、进度/音量/倍速、错误恢复与断点恢复、后台播放与系统媒体控制'),
-    (4, '音乐管理', '计划中：收藏夹、播放列表、历史记录、稍后再看与本地音乐'),
-    (5, '平台适配', '计划中：系统托盘、Linux Wayland / MPRIS、Android 后台播放与 Mini Player'),
-    (6, '打包与发布', '计划中：Windows 安装包、Linux AppImage / DEB、Android APK'),
+    (4, '音乐管理', '已完成：收藏夹、播放列表、历史记录、稍后再看、本地音乐与音频下载管理'),
+    (5, '平台适配', '已完成：系统托盘、关闭到托盘、窗口记忆、桌面通知、快捷键、Mini Player 与 Android 后台播放适配'),
+    (6, '打包与发布', '已完成：Windows / Linux 多架构安装包、Android APK 与 GitHub Actions 自动发版'),
   ];
 
   @override
@@ -236,12 +236,8 @@ class _ProgressCard extends StatelessWidget {
               if (i > 0) const Divider(indent: 20, endIndent: 20),
               ListTile(
                 leading: Icon(
-                  i <= 2
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  color: i <= 2
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
+                  Icons.check_circle_rounded,
+                  color: colorScheme.primary,
                 ),
                 title: Text(
                   '阶段 ${_phases[i].$1} · ${_phases[i].$2}',

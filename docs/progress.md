@@ -117,3 +117,86 @@
 - Windows：在 Windows 主机验证构建、`media_kit_libs_windows_audio` 下载 libmpv、`audio_service_win` 的 SMTC 行为。
 - Android 真机：后台播放保活、通知栏 / 锁屏控制、耳机按键、来电中断与音频焦点恢复。
 - 真实网络环境下的音频流播放、候选地址切换、120 分钟地址过期后的 seek 恢复、Hi-Res / 杜比音轨权限。
+
+## 阶段 4：音乐管理（已完成）
+
+完成日期：2026-12-18
+
+### 已完成内容
+
+- 用户内容 API：收藏夹列表 / 分页内容、稍后再看（读取 / 添加 / 移除）、Bilibili 观看历史游标分页、UP 主空间投稿（WBI 签名，`UserContentApi` / `UserContentRepository`）；`BilibiliApiClient` 新增表单 POST 支持并自动附带 Cookie 与 `bili_jct` CSRF。
+- 本地曲库：`StoredTrack` / `LocalPlaylist` / `RecentPlay` 模型、`LibraryStore`（SharedPreferences JSON，测试未注入时回退内存）、`LocalLibraryRepository`、`LocalLibraryController`（歌单 CRUD、曲目增删、本地收藏、最近播放记录去重与清空、本地音乐管理）。
+- 下载管理：`DownloadTask` 模型、`DownloadController`（任务队列、Dio 流式下载、`Range` 断点续传、进度节流更新、暂停 / 继续 / 重试 / 删除、完成后登记本地音乐）；下载目录使用 `path_provider` 的应用支持目录。
+- 本地音频播放：`PlaybackItem` 支持 `localPath` / JSON 快照转换，`resolvePlaybackStream` 对本地文件直接返回 `AudioStream.local`；播放协调器通过 `onTrackStarted` 记录最近播放。
+- 本地导入：`file_selector` 选择音频文件并复制到应用私有目录，加入本地音乐。
+- 页面：收藏夹页（Bilibili 收藏夹 + 本地收藏）、歌单页（本地歌单 CRUD / 曲目管理 + 稍后再看）、历史页（本地最近播放 + Bilibili 历史）、下载页（任务管理 + 本地音乐 + 导入）、UP 主空间投稿页（视频详情点击 UP 主进入）；视频详情页新增收藏 / 加入歌单 / 稍后再看 / 下载所选音频流；统一 `LibraryActions` 处理播放、入队、解析与 SnackBar 反馈。
+- 主题与首页：更新阶段进度与首页说明；设置页新增桌面设置分组。
+- 文档：更新 `README.md`、`AGENTS.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
+
+### 验证记录
+
+| 命令 | 结果 |
+| --- | --- |
+| `flutter analyze` | `No issues found!` |
+| `flutter test` | 全部通过（新增收藏 / 稍后再看 / 历史 API 解析与请求参数、本地曲库持久化、下载命名、下载任务文件写入与本地登记、本地歌单 / 收藏 / 下载页面测试） |
+| 新增测试文件 | `test/data/services/user_content_api_test.dart`、`test/features/playlist/local_library_controller_test.dart`、`test/features/download/download_naming_test.dart`、`test/features/download/download_controller_test.dart`、`test/features/library/library_pages_test.dart` |
+
+## 阶段 5：平台适配（已完成）
+
+完成日期：2026-12-18
+
+### 已完成内容
+
+- 桌面集成：`platform/desktop/desktop_integration.dart`（窗口尺寸 / 位置记忆、系统托盘菜单、关闭到托盘、Mini Player 窗口切换、切歌通知）；仅在 Linux / Windows `main()` 中初始化，测试与移动端不触发。
+- 桌面通知：`DesktopNotifier`（Linux `notify-send`，Windows PowerShell Toast，失败静默忽略）。
+- Mini Player：`MiniPlayerController` + `MiniPlayerView`，全屏播放页右上角按钮或 `Ctrl+Shift+M` 切换。
+- 快捷键：`CallbackShortcuts` 绑定 `Ctrl+Space`、`Ctrl+←/→`、`Ctrl+Shift+M`。
+- 设置项：关闭到托盘、桌面通知开关，持久化到 SharedPreferences。
+- 品牌资源：`assets/icons/app_icon.png`、`app_icon_512.png`、`tray_icon.png`，更新 Windows `app_icon.ico` 与 Android 启动图标；新增 Android 通知图标矢量 `drawable/ic_stat_music.xml`。
+- Android 适配：Manifest 增加 `POST_NOTIFICATIONS`、`allowBackup=false`、`enableOnBackInvokedCallback=true`；`MainActivity` 请求通知权限；`android/app/build.gradle.kts` 支持 `android/key.properties` release 签名配置（缺省回退 debug 签名）；`AudioServiceConfig` 指定通知图标。
+- 依赖审计：新增 `path_provider`、`file_selector`、`window_manager`、`tray_manager`（均与 MIT 兼容，详见 `docs/licenses.md`）。
+
+### 验证记录
+
+| 命令 | 结果 |
+| --- | --- |
+| `flutter analyze` | `No issues found!` |
+| `flutter test` | 全部通过 |
+| `flutter build linux --debug` | 成功：`build/linux/x64/debug/bundle/musplay`，bundle 含 `lib/libmpv.so.2` 与 `lib/libcnativeapi.so` |
+| `FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com flutter build apk --debug` | 成功：`build/app/outputs/flutter-apk/app-debug.apk`（含 Android 适配与 release 签名配置） |
+
+未在本机验证：Windows 构建（需 Windows 主机）、真机托盘的桌面环境交互、Android 真机通知权限与后台播放。
+
+## 阶段 6：打包与发布（已完成）
+
+完成日期：2026-12-18
+
+### 已完成内容
+
+- Linux 打包：
+  - `packaging/linux/nfpm.yaml`：DEB / RPM 共用配置（`/opt/musplay`、`/usr/bin/musplay` 启动脚本、desktop 文件、512px 图标、MIT 与 libmpv 许可证）。
+  - `packaging/linux/build_appimage.sh`：按架构下载 appimagetool 1.9.1 并生成 AppImage，`AppRun` 设置库路径。
+- Windows 打包：`windows/libmpv.cmake` 按架构下载并校验 LGPL `libmpv-r29`（x86_64 / arm64），替换旧版 x64 DLL；`packaging/windows/musplay.iss` Inno Setup 安装包脚本，支持 amd64 / arm64；CI 同时生成便携 zip。
+- Android 打包：CI 从 `GPG_PRIVATE_KEY` 确定性派生 `android/release.p12` 与 `android/key.properties`，`flutter build apk --release` 生成签名 APK。
+- 签名与校验（只配置一个 Secret `GPG_PRIVATE_KEY`）：
+  - DEB：`debsigs` 签名，`scripts/verify-deb-signature.sh` 按 `_gpgorigin` 校验。
+  - RPM：`rpmsign` 签名，`scripts/verify-signatures.sh` 导入发布公钥校验。
+  - Android APK：`scripts/derive-android-keystore.sh` 从同一 GPG 私钥确定性派生 RSA PKCS#12 签名密钥（复用 GPG RSA 私钥并固定自签证书；`android/key.properties` + `release.p12`），无需额外 Keystore Secrets。
+  - `scripts/gen-signing-key.sh` 生成无口令发布密钥；CI 从私钥自动推导 key ID。
+  - Release 作业汇总全部产物生成 `SHA256SUMS`（含 `musplay-signing-key.asc`），并生成 GPG 分离签名 `SHA256SUMS.asc`。
+- GitHub Actions：`.github/workflows/release.yml` 支持 `v*` 标签触发与 `workflow_dispatch` 手动触发；矩阵覆盖 Linux amd64（`ubuntu-latest`）/ arm64（`ubuntu-24.04-arm`）、Windows amd64（`windows-latest`）/ arm64（`windows-11-arm`）、Android APK；验证、打包、签名后发布 GitHub Release。
+- 版本号更新为 `0.6.0+6`，`AppConstants.appVersion` 为 `0.6.0`；更新 `README.md` 发版说明与 Secrets 列表。
+
+### 验证记录
+
+| 命令 | 结果 |
+| --- | --- |
+| `flutter analyze` | `No issues found!` |
+| `flutter test` | 全部通过（61 个测试） |
+| `flutter build linux --release` | 成功：`build/linux/x64/release/bundle/musplay`（含 `lib/libmpv.so.2`） |
+| `FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com flutter build apk --release` | 成功：`build/app/outputs/flutter-apk/app-release.apk` |
+| `nfpm package --packager deb/rpm`（本地替换配置测试） | 成功生成测试 DEB / RPM 包 |
+| `packaging/linux/build_appimage.sh`（本地测试） | 成功生成 `musplay-0.6.0-linux-amd64.AppImage` |
+| `.github/workflows/release.yml` YAML 解析 | 通过（`yaml.safe_load`） |
+
+未在本机验证：GitHub Actions 远端执行（Linux arm64 / Windows amd64·arm64 构建环境、Inno Setup 安装、GPG 签名与 Release 发布需在推送到 GitHub 后确认）；本地 Fedora 环境缺少 `rpmsign`，deb/rpm 签名与校验步骤需在 CI 的 Ubuntu 环境验证；本地已验证 GPG 私钥派生 Android 签名密钥后可成功构建并签名 release APK（apksigner 校验通过）。

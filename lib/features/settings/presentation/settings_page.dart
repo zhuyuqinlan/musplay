@@ -1,9 +1,13 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/bilibili_constants.dart';
+import '../../../core/storage/preferences.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../core/widgets/page_scaffold.dart';
 import '../../../data/data_providers.dart';
@@ -21,6 +25,9 @@ class SettingsPage extends ConsumerWidget {
     final theme = Theme.of(context);
     final themeMode = ref.watch(themeModeProvider);
     final authAsync = ref.watch(authControllerProvider);
+    final store = ref.watch(settingsStoreProvider);
+    final isDesktopPlatform =
+        !kIsWeb && (Platform.isLinux || Platform.isWindows);
     final persistenceAvailable = ref
         .watch(authRepositoryProvider)
         .persistenceAvailable;
@@ -217,6 +224,46 @@ class SettingsPage extends ConsumerWidget {
               ),
             ),
           ),
+          if (isDesktopPlatform) ...[
+            const SizedBox(height: 28),
+            Text(
+              '桌面',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    title: const Text('关闭窗口时最小化到托盘'),
+                    subtitle: const Text('点击窗口关闭按钮时隐藏到系统托盘，继续后台播放'),
+                    value: store.readCloseToTray(),
+                    onChanged: (value) async {
+                      await store.writeCloseToTray(value);
+                      if (context.mounted) {
+                        // 触发重建以反映开关状态
+                        ref.invalidate(settingsStoreProvider);
+                      }
+                    },
+                  ),
+                  const Divider(indent: 20, endIndent: 20),
+                  SwitchListTile(
+                    title: const Text('桌面通知'),
+                    subtitle: const Text('切换曲目时发送系统桌面通知'),
+                    value: store.readDesktopNotifications(),
+                    onChanged: (value) async {
+                      await store.writeDesktopNotifications(value);
+                      if (context.mounted) {
+                        ref.invalidate(settingsStoreProvider);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 28),
           Text(
             '关于',
@@ -233,7 +280,7 @@ class SettingsPage extends ConsumerWidget {
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('版本'),
                   trailing: Text(
-                    '${AppConstants.appVersion} · 阶段 3',
+                    '${AppConstants.appVersion} · 阶段 6',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

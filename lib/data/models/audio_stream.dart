@@ -33,6 +33,22 @@ class AudioStream {
   /// 按优先级排列的候选地址（主地址在前，备用地址在后）。
   List<String> get candidates => [baseUrl, ...backupUrls];
 
+  /// 本地音频文件（file:// 地址，无需 CDN 请求头）。
+  factory AudioStream.local(String filePath, {String label = '本地文件'}) {
+    final uri = Uri.file(filePath);
+    return AudioStream(
+      id: 0,
+      qualityLabel: label,
+      codecs: '',
+      mimeType: '',
+      bandwidth: 0,
+      baseUrl: uri.toString(),
+      backupUrls: const [],
+      source: AudioSource.dash,
+      headers: const {},
+    );
+  }
+
   bool get isLossless => id == 30251 || source == AudioSource.flac;
 
   static String qualityLabelFor(int id, AudioSource source) {

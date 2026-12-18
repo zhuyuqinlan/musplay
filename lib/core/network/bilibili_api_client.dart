@@ -76,6 +76,60 @@ class BilibiliApiClient {
     return response['data'];
   }
 
+  /// 发送表单 POST 请求（自动附加 Cookie 与 `bili_jct` CSRF 参数）并返回完整 JSON。
+  Future<Map<String, dynamic>> postFormRawJson(
+    String url, {
+    Map<String, dynamic>? data,
+  }) async {
+    await cookieStore.ensureLoaded();
+    final requestUri = Uri.parse(url);
+    final cookieHeader = cookieStore.cookieHeaderFor(requestUri);
+    final csrf = cookieStore.valueOf('bili_jct') ?? '';
+    final body = <String, dynamic>{
+      ...?data,
+      if (csrf.isNotEmpty) 'csrf': csrf,
+    };
+
+    try {
+      final response = await dio.post<dynamic>(
+        url,
+        data: body,
+        options: Options(
+          contentType: Headers.formUrlEncodedContentType,
+          headers: {if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader},
+        ),
+      );
+      final setCookies = response.headers.map['set-cookie'];
+      if (setCookies != null && setCookies.isNotEmpty) {
+        await cookieStore.updateFromSetCookieHeaders(
+          setCookies,
+          requestUri: requestUri,
+        );
+      }
+      final raw = response.data;
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      throw const BilibiliParseException('接口返回格式异常');
+    } on DioException catch (error) {
+      throw BilibiliException.fromDio(error);
+    } on FormatException {
+      throw const BilibiliParseException('接口返回数据解析失败');
+    }
+  }
+
+  /// 发送表单 POST 请求并校验业务 `code`，返回 `data` 字段。
+  Future<dynamic> postFormData(
+    String url, {
+    Map<String, dynamic>? data,
+  }) async {
+    final response = await postFormRawJson(url, data: data);
+    final code = asInt(response['code']);
+    if (code != 0) {
+      throw BilibiliException.fromApi(code, asString(response['message']));
+    }
+    return response['data'];
+  }
+
   /// 确保 Cookie 中包含 `buvid3` / `buvid4`（搜索等接口需要）。
   Future<void> ensureBuvid() async {
     await cookieStore.ensureLoaded();

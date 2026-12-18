@@ -28,7 +28,7 @@ enum AppDestination {
     icon: Icons.bookmark_border_rounded,
     selectedIcon: Icons.bookmark_rounded,
     phase: 4,
-    summary: '浏览 Bilibili 收藏夹与收藏的视频',
+    summary: '浏览 Bilibili 收藏夹与本地收藏',
     primary: true,
   ),
   history(
@@ -46,7 +46,7 @@ enum AppDestination {
     icon: Icons.queue_music_outlined,
     selectedIcon: Icons.queue_music_rounded,
     phase: 4,
-    summary: '本地播放列表、稍后再看与队列管理',
+    summary: '本地播放列表、稍后再看与批量管理',
     primary: true,
   ),
   downloads(
@@ -55,7 +55,7 @@ enum AppDestination {
     icon: Icons.download_outlined,
     selectedIcon: Icons.download_rounded,
     phase: 4,
-    summary: '下载任务管理与本地音频播放',
+    summary: '音频下载任务与本地音乐',
     primary: false,
   ),
   settings(

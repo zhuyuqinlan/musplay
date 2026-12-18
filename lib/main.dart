@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +15,7 @@ import 'core/storage/preferences.dart';
 import 'core/utils/bundled_libmpv.dart';
 import 'features/player/application/player_providers.dart';
 import 'features/player/infrastructure/audio_service_handler.dart';
+import 'platform/desktop/desktop_integration.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -69,6 +73,7 @@ Future<void> main() async {
         androidNotificationChannelId: 'com.zhuyuqinlan.musplay.playback',
         androidNotificationChannelName: 'Musplay 播放控制',
         androidNotificationChannelDescription: '显示当前播放内容与媒体控制按钮',
+        androidNotificationIcon: 'drawable/ic_stat_music',
         androidStopForegroundOnPause: true,
         fastForwardInterval: Duration(seconds: 15),
         rewindInterval: Duration(seconds: 15),
@@ -81,4 +86,13 @@ Future<void> main() async {
   runApp(
     UncontrolledProviderScope(container: container, child: const MusplayApp()),
   );
+
+  if (Platform.isLinux || Platform.isWindows) {
+    unawaited(
+      DesktopIntegration.instance.initialize(
+        preferences: preferences,
+        coordinator: container.read(playbackCoordinatorProvider),
+      ),
+    );
+  }
 }

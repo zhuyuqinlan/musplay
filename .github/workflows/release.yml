@@ -1,0 +1,432 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version without leading v (e.g. 0.6.0). Empty uses pubspec version.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+  FLUTTER_TAG: '3.50.3'
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | head -n 1)
+          fi
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: ${VERSION} (tag ${TAG})"
+
+  test:
+    name: Analyze and test
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  linux:
+    name: Linux ${{ matrix.arch }} packages
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            clone_flutter: false
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            clone_flutter: true
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flutter (x64)
+        if: matrix.clone_flutter == false
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Install Flutter from source (arm64)
+        if: matrix.clone_flutter == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${FLUTTER_TAG}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+
+      - name: Install Linux build and packaging dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev libsecret-1-dev liblzma-dev \
+            libx11-dev libxi-dev binutils \
+            rpm debsigs gnupg curl unzip
+
+      - name: Install nfpm
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: false
+      - name: Build nfpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Import signing key
+        shell: bash
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少仓库 secret GPG_PRIVATE_KEY，无法签名 DEB/RPM 与 Android APK"
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          if grep -q "BEGIN PGP PRIVATE KEY" <<<"$GPG_PRIVATE_KEY"; then
+            printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          else
+            printf '%s' "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          fi
+          KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')
+          if [ -z "$KEY_ID" ]; then
+            echo "::error::导入的私钥中没有可用的签名密钥"
+            exit 1
+          fi
+          mkdir -p dist
+          gpg --armor --export "$KEY_ID" > dist/musplay-signing-key.asc
+          RPM_DB="$RUNNER_TEMP/rpmdb"
+          mkdir -p "$RPM_DB"
+          rpm --dbpath "$RPM_DB" --initdb
+          rpm --dbpath "$RPM_DB" --import dist/musplay-signing-key.asc
+          {
+            echo "GNUPGHOME=$GNUPGHOME"
+            echo "GPG_KEY_ID=$KEY_ID"
+            echo "RPM_DBPATH=$RPM_DB"
+          } >> "$GITHUB_ENV"
+          echo "签名密钥指纹: $KEY_ID"
+
+      - name: Build Linux release
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build linux --release
+
+      - name: Package DEB and RPM
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR=$(find build/linux -maxdepth 4 -type d -path '*/release/bundle' | head -n 1)
+          if [ -z "$BUNDLE_DIR" ]; then
+            echo "::error::Linux release bundle not found"
+            exit 1
+          fi
+          BUNDLE_DIR="$PWD/$BUNDLE_DIR"
+          echo "BUNDLE_DIR=$BUNDLE_DIR" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "ARCH=$ARCH" >> "$GITHUB_ENV"
+          mkdir -p dist
+          sed -e "s|\${BUNDLE_DIR}|${BUNDLE_DIR}|g" \
+              -e "s|\${VERSION}|${VERSION}|g" \
+              -e "s|\${ARCH}|${ARCH}|g" \
+              packaging/linux/nfpm.yaml > "$RUNNER_TEMP/nfpm.yaml"
+          nfpm package --config "$RUNNER_TEMP/nfpm.yaml" --packager deb --target "dist/musplay_${VERSION}_${ARCH}.deb"
+          nfpm package --config "$RUNNER_TEMP/nfpm.yaml" --packager rpm --target "dist/musplay-${VERSION}-1.${ARCH}.rpm"
+          ls -lh dist
+
+      - name: Sign DEB and RPM packages
+        shell: bash
+        run: bash scripts/sign-artifacts.sh dist
+
+      - name: Verify package signatures
+        shell: bash
+        run: bash scripts/verify-signatures.sh dist
+
+      - name: Bundle DEB verification helper
+        shell: bash
+        run: install -m 0755 scripts/verify-deb-signature.sh dist/musplay-verify-deb-signature.sh
+
+      - name: Build AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash packaging/linux/build_appimage.sh \
+            "$BUNDLE_DIR" \
+            "dist/musplay-${VERSION}-linux-${ARCH}.AppImage"
+          ls -lh dist
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows ${{ matrix.arch }} packages
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-latest
+            clone_flutter: false
+          - arch: arm64
+            runner: windows-11-arm
+            clone_flutter: true
+    runs-on: ${{ matrix.runner }}
+    env:
+      FLUTTER_HOST_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flutter (x64)
+        if: matrix.clone_flutter == false
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Install Flutter from source (arm64)
+        if: matrix.clone_flutter == true
+        shell: pwsh
+        run: |
+          $flutterDir = Join-Path $env:RUNNER_TEMP 'flutter'
+          git clone --depth 1 --branch $env:FLUTTER_TAG https://github.com/flutter/flutter.git $flutterDir
+          Write-Output $flutterDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $flutterDir 'bin/flutter.bat') --version
+
+      - name: Build Windows release
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+          flutter build windows --release
+
+      - name: Locate Windows build output
+        id: locate
+        shell: pwsh
+        run: |
+          $release = Get-ChildItem -Path build/windows -Recurse -Directory -Filter Release |
+            Where-Object { Test-Path (Join-Path $_.FullName 'musplay.exe') } |
+            Select-Object -First 1
+          if (-not $release) { throw 'Windows release output not found' }
+          "dir=$($release.FullName)" >> $env:GITHUB_OUTPUT
+          Write-Output "Build output: $($release.FullName)"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $choco = Get-Command choco.exe -ErrorAction SilentlyContinue
+            if ($choco) {
+              choco install innosetup -y --no-progress
+            } else {
+              $installer = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+              Invoke-WebRequest -Uri 'https://jrsoftware.org/download.php/is.exe' -OutFile $installer
+              Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER' -Wait
+            }
+            $iscc = Get-ChildItem 'C:\Program Files (x86)\Inno Setup*\ISCC.exe','C:\Program Files\Inno Setup*\ISCC.exe',"$env:LOCALAPPDATA\Programs\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          } else {
+            $iscc = Get-Item $iscc.Source
+          }
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          Write-Output "ISCC=$($iscc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Package installer and portable zip
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $sourceDir = "${{ steps.locate.outputs.dir }}"
+          & $env:ISCC "/DArch=$env:ARCH" "/DVersion=$env:VERSION" "/DSourceDir=$sourceDir" "packaging/windows/musplay.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path "$sourceDir\*" -DestinationPath "dist/Musplay-$env:VERSION-windows-$env:ARCH-portable.zip" -Force
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Derive Android signing keystore from GPG key
+        shell: bash
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少仓库 secret GPG_PRIVATE_KEY，无法派生 Android 签名密钥"
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          if grep -q "BEGIN PGP PRIVATE KEY" <<<"$GPG_PRIVATE_KEY"; then
+            printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          else
+            printf '%s' "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          fi
+          KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')
+          if [ -z "$KEY_ID" ]; then
+            echo "::error::导入的私钥中没有可用的签名密钥"
+            exit 1
+          fi
+          gpg --export-secret-keys "$KEY_ID" > "$RUNNER_TEMP/musplay-secret.gpg"
+          bash scripts/derive-android-keystore.sh "$RUNNER_TEMP/musplay-secret.gpg" android
+          rm -f "$RUNNER_TEMP/musplay-secret.gpg"
+          keytool -list -keystore android/release.p12 -storepass musplay-release -storetype PKCS12 | head -8
+
+      - name: Build Android release APK
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build apk --release --build-name="$VERSION"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/Musplay-${VERSION}-android.apk"
+          ls -lh dist
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: [version, test, linux, windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-artifacts
+          ls -la
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS' ! -name 'SHA256SUMS.asc' \
+            -printf '%f\n' | sort | while read -r file; do
+            sha256sum "$file"
+          done > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Sign SHA256SUMS
+        shell: bash
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少仓库 secret GPG_PRIVATE_KEY，无法签名 SHA256SUMS"
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          if grep -q "BEGIN PGP PRIVATE KEY" <<<"$GPG_PRIVATE_KEY"; then
+            printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          else
+            printf '%s' "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          fi
+          KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')
+          if [ -z "$KEY_ID" ]; then
+            echo "::error::导入的私钥中没有可用的签名密钥"
+            exit 1
+          fi
+          gpg --batch --yes --armor --detach-sign -u "$KEY_ID" release-artifacts/SHA256SUMS
+          cat release-artifacts/SHA256SUMS.asc
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Musplay ${{ needs.version.outputs.version }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release-artifacts/*

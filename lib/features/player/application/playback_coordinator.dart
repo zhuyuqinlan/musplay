@@ -22,6 +22,7 @@ class PlaybackCoordinator {
     required this.resolveStream,
     this.positionStore,
     this.engineInitError,
+    this.onTrackStarted,
     Random? random,
   }) : _random = random ?? Random() {
     _engineState = engine.state;
@@ -32,6 +33,7 @@ class PlaybackCoordinator {
   final AudioStreamResolver resolveStream;
   final PlaybackPositionStore? positionStore;
   final String? engineInitError;
+  final void Function(PlaybackItem item)? onTrackStarted;
   final Random _random;
   late final StreamSubscription<AudioEngineState> _engineSub;
   final StreamController<PlayerState> _stateController =
@@ -360,6 +362,7 @@ class PlaybackCoordinator {
   }) async {
     final item = currentItem;
     if (item == null) return;
+    onTrackStarted?.call(item);
     final generation = ++_loadGeneration;
     _recoveryAttempts = 0;
     _loading = true;

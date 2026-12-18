@@ -10,8 +10,13 @@ import '../../../data/models/audio_stream.dart';
 import '../../../data/models/json_utils.dart';
 import '../../../data/models/video_detail.dart';
 import '../../../data/models/video_detail_bundle.dart';
+import '../../library/application/library_actions.dart';
+import '../../library/application/library_actions_controller.dart';
+import '../../library/presentation/add_to_playlist_dialog.dart';
+import '../../library/presentation/library_widgets.dart';
 import '../../player/application/player_providers.dart';
 import '../../player/domain/playback_item.dart';
+import '../../playlist/application/local_library_controller.dart';
 import '../application/video_detail_providers.dart';
 
 /// 视频详情与可用音频流页面。
@@ -69,10 +74,68 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
       ..showSnackBar(SnackBar(content: Text(added ? '已加入队列' : '该视频已在播放队列中')));
   }
 
+  Future<void> _toggleFavorite(
+    VideoDetailBundle bundle,
+    AudioStream stream,
+  ) async {
+    final track = playbackItemFromDetail(
+      bundle.detail,
+      stream: stream,
+      page: widget.page,
+    ).toStoredTrack();
+    final result = await ref
+        .read(libraryActionsProvider)
+        .toggleFavoriteTrack(track);
+    if (!mounted) return;
+    showActionResult(context, result);
+  }
+
+  Future<void> _addToPlaylist(VideoDetailBundle bundle) async {
+    final track = playbackItemFromDetail(
+      bundle.detail,
+      page: widget.page,
+    ).toStoredTrack();
+    await showAddToPlaylistDialog(context, ref, track);
+  }
+
+  Future<void> _addWatchLater(VideoDetailBundle bundle) async {
+    final aid = bundle.detail.aid;
+    if (aid <= 0) {
+      if (!mounted) return;
+      showActionResult(
+        context,
+        const ActionResult.failure('该视频缺少 AV 号，无法加入稍后再看'),
+      );
+      return;
+    }
+    final result = await ref
+        .read(libraryActionsProvider)
+        .addEntryToWatchLater(aid: aid);
+    if (!mounted) return;
+    showActionResult(context, result);
+  }
+
+  Future<void> _download(
+    VideoDetailBundle bundle,
+    AudioStream stream,
+  ) async {
+    final item = PlaybackItem.fromVideoDetail(
+      detail: bundle.detail,
+      selectedStream: stream,
+      cid: bundle.selectedCid,
+    );
+    final result = await ref
+        .read(libraryActionsProvider)
+        .enqueueDownload(item, stream);
+    if (!mounted) return;
+    showActionResult(context, result);
+  }
+
   @override
   Widget build(BuildContext context) {
     final query = VideoDetailQuery(widget.routeId, page: widget.page);
     final async = ref.watch(videoDetailProvider(query));
+    final library = ref.watch(localLibraryControllerProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -122,6 +185,10 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
           final selectedStream = streams.isEmpty
               ? null
               : streams[selectedIndex];
+          final favoriteId = playbackItemFromDetail(
+            bundle.detail,
+            page: widget.page,
+          ).id;
           return _DetailBody(
             bundle: bundle,
             routeId: widget.routeId,
@@ -131,12 +198,21 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
               setState(() => _selectedStreamIndex = index);
             },
             busy: _busy,
+            favorited: library.isFavorite(favoriteId),
+            onToggleFavorite: selectedStream == null
+                ? null
+                : () => _toggleFavorite(bundle, selectedStream),
+            onAddToPlaylist: () => _addToPlaylist(bundle),
+            onAddWatchLater: () => _addWatchLater(bundle),
             onPlayNow: selectedStream == null
                 ? null
                 : () => _playNow(bundle, selectedStream),
             onAddToQueue: selectedStream == null
                 ? null
                 : () => _addToQueue(bundle, selectedStream),
+            onDownload: selectedStream == null
+                ? null
+                : () => _download(bundle, selectedStream),
           );
         },
       ),
@@ -204,8 +280,13 @@ class _DetailBody extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelectStream,
     required this.busy,
+    this.favorited = false,
+    this.onToggleFavorite,
+    this.onAddToPlaylist,
+    this.onAddWatchLater,
     this.onPlayNow,
     this.onAddToQueue,
+    this.onDownload,
   });
 
   final VideoDetailBundle bundle;
@@ -214,8 +295,13 @@ class _DetailBody extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelectStream;
   final bool busy;
+  final bool favorited;
+  final VoidCallback? onToggleFavorite;
+  final VoidCallback? onAddToPlaylist;
+  final VoidCallback? onAddWatchLater;
   final VoidCallback? onPlayNow;
   final VoidCallback? onAddToQueue;
+  final VoidCallback? onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -251,6 +337,33 @@ class _DetailBody extends StatelessWidget {
                     ],
                   );
                 },
+              ),
+              const SizedBox(height: AppTokens.space5),
+              Wrap(
+                spacing: AppTokens.space2,
+                runSpacing: AppTokens.space2,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: onToggleFavorite,
+                    icon: Icon(
+                      favorited
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      size: 18,
+                    ),
+                    label: Text(favorited ? '已收藏' : '收藏'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: onAddToPlaylist,
+                    icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                    label: const Text('加入歌单'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: onAddWatchLater,
+                    icon: const Icon(Icons.watch_later_outlined, size: 18),
+                    label: const Text('稍后再看'),
+                  ),
+                ],
               ),
               if (detail.pages.length > 1) ...[
                 const SizedBox(height: AppTokens.space8),
@@ -292,6 +405,7 @@ class _DetailBody extends StatelessWidget {
                 busy: busy,
                 onPlayNow: onPlayNow,
                 onAddToQueue: onAddToQueue,
+                onDownload: onDownload,
               ),
               const SizedBox(height: AppTokens.space3),
               if (streams.isEmpty)
@@ -426,7 +540,12 @@ class _DetailInfo extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        Row(
+        InkWell(
+          onTap: detail.ownerMid > 0
+              ? () => context.push('/space/${detail.ownerMid}')
+              : null,
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          child: Row(
           children: [
             ClipOval(
               child: SizedBox(
@@ -478,7 +597,14 @@ class _DetailInfo extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(width: AppTokens.space1),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: colorScheme.onSurfaceVariant,
+            ),
           ],
+        ),
         ),
         const SizedBox(height: 14),
         Wrap(
@@ -593,12 +719,14 @@ class _AudioSectionHeader extends StatelessWidget {
     required this.busy,
     this.onPlayNow,
     this.onAddToQueue,
+    this.onDownload,
   });
 
   final int streamCount;
   final bool busy;
   final VoidCallback? onPlayNow;
   final VoidCallback? onAddToQueue;
+  final VoidCallback? onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -647,6 +775,11 @@ class _AudioSectionHeader extends StatelessWidget {
           onPressed: busy ? null : onAddToQueue,
           icon: const Icon(Icons.playlist_add_rounded, size: 18),
           label: const Text('加入队列'),
+        ),
+        OutlinedButton.icon(
+          onPressed: busy ? null : onDownload,
+          icon: const Icon(Icons.download_outlined, size: 18),
+          label: const Text('下载'),
         ),
         FilledButton.icon(
           onPressed: busy ? null : onPlayNow,

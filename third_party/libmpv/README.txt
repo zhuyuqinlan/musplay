@@ -1,4 +1,4 @@
-libmpv r29 for linux-x86_64: LGPL-3.0-or-later
+libmpv r29 for linux-x86_64 / linux-aarch64 / windows-x86_64 / windows-arm64: LGPL-3.0-or-later
 
 This build of libmpv is LGPL, version 3 or later (the LGPLv3 is a set of
 permissions on top of the GPLv3, so both texts are here). It lets an app

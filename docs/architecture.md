@@ -154,8 +154,9 @@ features/<feature>/
 | 数据 | 方案 | 阶段 |
 | --- | --- | --- |
 | 主题等轻量设置、播放进度记忆 | `shared_preferences` | 阶段 1 / 阶段 3（已实现） |
-| 播放列表、历史、歌曲缓存 | Hive 或 SQLite（引入前评估跨平台支持与许可证） | 阶段 4 |
-| Bilibili 登录 Cookie | `flutter_secure_storage` | 阶段 2 |
+| 播放列表、收藏、历史、本地音乐、下载任务 | SharedPreferences JSON（`core/storage/library_store.dart`） | 阶段 4（已实现） |
+| Bilibili 登录 Cookie | `flutter_secure_storage` | 阶段 2（已实现） |
+| 窗口尺寸 / 位置、关闭到托盘、桌面通知设置 | `shared_preferences` | 阶段 5（已实现） |
 
 ## 网络与错误处理（阶段 2）
 
@@ -169,3 +170,55 @@ features/<feature>/
 - **Linux**：Wayland 优先，不使用仅适用于 X11 的窗口管理方案；系统媒体信息通过 MPRIS 2.0（D-Bus）暴露，KDE Plasma 可直接集成。
 - **Windows**：系统托盘、最小化到托盘、关闭窗口后后台播放、全局媒体按键、窗口尺寸记忆。
 - **Android**：前台服务 + MediaSession，处理音频焦点与来电中断；锁屏与通知栏控制。
+
+## 阶段 4 音乐管理（已实现）
+
+### 数据与仓库
+
+- `data/models/user_content.dart`：`FavoriteFolder` / `FavoriteVideo` / `FavoriteItemsPage`、`WatchLaterItem`、`BilibiliHistoryItem` / `BilibiliHistoryPage`。
+- `data/services/user_content_api.dart`：收藏夹列表与分页内容、稍后再看（读取 / 添加 / 移除）、观看历史游标分页、UP 主空间投稿（WBI）；写接口通过 `BilibiliApiClient.postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF 参数。
+- `data/repositories/user_content_repository.dart`：用户内容仓库，供功能层 provider 注入。
+- `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）、`LocalPlaylist`、`RecentPlay`；只保存视频引用与音质偏好，不保存会过期的 URL，本地文件通过 `localPath` 直接播放。
+- `data/models/download_task.dart`：`DownloadTask` 与 `DownloadStatus`。
+- `core/storage/library_store.dart`：基于 SharedPreferences 的 JSON 列表存储；测试未注入 SharedPreferences 时回退为内存存储。
+- `data/repositories/local_library_repository.dart`：歌单、收藏、最近播放、本地音乐、下载任务的编解码与持久化。
+- `features/playlist/application/local_library_controller.dart`：`LocalLibraryController` 同步读取、变更后异步持久化，统一管理本地曲库状态。
+- `features/download/application/download_controller.dart`：下载任务队列与状态机，支持创建、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务与文件清理；完成时自动登记到本地音乐。
+- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、加入队列、收藏、加入歌单、稍后再看与创建下载任务。
+
+### 功能页面
+
+- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载）与本地收藏；支持立即播放、加入队列、加入稍后再看、收藏到本地、添加到歌单。
+- 歌单页：本地歌单创建 / 重命名 / 删除、曲目增删、播放全部、全部加入队列、添加到其他歌单；「稍后再看」标签页支持播放 / 入队 / 收藏 / 加入歌单 / 移除。
+- 历史页：「最近播放」（本地，自动记录与去重、清空）与「Bilibili 历史」（需登录，游标分页）。
+- UP 主空间页：`/space/:mid` 展示空间投稿，支持播放 / 入队 / 收藏 / 稍后再看 / 加入歌单；视频详情页点击 UP 主进入。
+- 下载页：下载任务进度 / 状态、暂停 / 继续 / 重试 / 删除、播放已完成文件；「本地音乐」支持播放、入队、收藏、歌单与移除，并可通过 `file_selector` 导入本地音频复制到应用私有目录。
+- 视频详情页：新增收藏、加入歌单、稍后再看、下载所选音频流操作。
+- 播放器协调器通过 `onTrackStarted` 回调记录最近播放。
+
+## 阶段 5 平台适配（已实现）
+
+- `platform/desktop/desktop_integration.dart`（仅 Linux / Windows 初始化）：
+  - 窗口尺寸 / 位置记忆（`window.width/height/x/y`，防抖保存到 SharedPreferences）。
+  - 系统托盘（`tray_manager`）与菜单：显示 / 隐藏窗口、播放 / 暂停、上一首、下一首、退出；关闭窗口默认最小化到托盘（可在设置页关闭），退出时真正关闭。
+  - 桌面通知：`DesktopNotifier` 尽力而为实现（Linux `notify-send`，Windows PowerShell Toast），切歌时提示，可在设置页关闭。
+  - Mini Player：切换为 420×200 置顶小窗口并恢复原窗口边界；由 `MiniPlayerController` 管理，外壳在桌面端渲染 `MiniPlayerView`。
+- 快捷键：`app.dart` 使用 `CallbackShortcuts`（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）。
+- Android 适配：
+  - AndroidManifest 增加 `POST_NOTIFICATIONS`、`android:allowBackup="false"`、`android:enableOnBackInvokedCallback="true"`；`MainActivity` 在 Android 13+ 请求通知权限。
+  - `AudioServiceConfig` 指定通知图标 `drawable/ic_stat_music`；前台媒体服务、媒体按键接收器与 `AudioServiceActivity` 沿用阶段 3。
+  - `android/app/build.gradle.kts` 支持从 `android/key.properties` 读取 release keystore 签名配置，未配置时本地调试回退 debug 签名。
+  - 应用图标与通知图标已替换为 Musplay 品牌图标；Android 本地文件导入使用 SAF，不额外申请存储权限。
+- 桌面窗口图标资源位于 `assets/icons/`（`app_icon.png`、`app_icon_512.png`、`tray_icon.png`），Windows `.ico` 位于 `windows/runner/resources/app_icon.ico`。
+
+## 阶段 6 打包与发布（已实现）
+
+- `windows/libmpv.cmake`：按 `CMAKE_SYSTEM_PROCESSOR` 下载 LGPL `libmpv-r29` 的 `libmpv_windows-x86_64.dll` / `libmpv_windows-arm64.dll`（SHA-256 校验），替换 `media_kit_libs_windows_audio` 自带的旧库。
+- `packaging/linux/nfpm.yaml`：DEB / RPM 共用配置（安装到 `/opt/musplay`，/usr/bin/musplay 包装脚本、desktop 入口、512px 图标与许可证文件）；构建前由工作流替换 `${BUNDLE_DIR}` / `${VERSION}` / `${ARCH}`。
+- `packaging/linux/build_appimage.sh`：下载 appimagetool 1.9.1 并按架构生成 AppImage。
+- `packaging/windows/musplay.iss`：Inno Setup 安装包脚本，支持 `amd64`（x64compatible）与 `arm64`。
+- `.github/workflows/release.yml`：标签 `v*` 或手动触发；`test`（analyze + test）→ Linux amd64 / arm64 → Windows amd64 / arm64 → Android APK → 汇总产物生成 `SHA256SUMS` 与 `.asc` 并发布 GitHub Release。
+  - 只配置一个 Secret `GPG_PRIVATE_KEY`（仿照 netgw）：Linux 作业导入私钥、自动推导 key ID，使用 `debsigs` 签名 DEB、`rpmsign` 签名 RPM，并在 CI 中验证签名。
+  - Android 作业用同一私钥经 `scripts/derive-android-keystore.sh` 确定性派生 RSA PKCS#12 签名密钥（复用 GPG RSA 私钥并固定自签证书），无需额外 Keystore Secret。
+  - 签名脚本位于 `scripts/`：`gen-signing-key.sh`、`sign-artifacts.sh`、`verify-signatures.sh`、`verify-deb-signature.sh`、`derive-android-keystore.sh`。
+  - Linux arm64 使用 `ubuntu-24.04-arm` 与从 Flutter 源码拉取的原生 arm64 Dart SDK；Windows arm64 使用 `windows-11-arm` 与 `FLUTTER_HOST_ARCH=arm64`。

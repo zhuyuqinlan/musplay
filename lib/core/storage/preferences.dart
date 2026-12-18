@@ -1,10 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'library_store.dart';
+
 /// 应用内共享的 [SharedPreferences] 实例，由 `main()` 在启动时注入。
 final sharedPreferencesProvider = Provider<SharedPreferences>(
   (ref) => throw StateError('sharedPreferencesProvider 必须在 ProviderScope 中覆盖'),
 );
+
+/// 本地曲库 / 下载任务 JSON 存储。
+final libraryStoreProvider = Provider<LibraryStore>((ref) {
+  try {
+    return LibraryStore(ref.watch(sharedPreferencesProvider));
+  } catch (_) {
+    // 独立页面测试可能未注入 SharedPreferences，回退为内存存储。
+    return LibraryStore.memory();
+  }
+});
 
 /// 设置项的本地持久化封装。
 ///
@@ -15,6 +27,8 @@ class SettingsStore {
   final SharedPreferences _preferences;
 
   static const String _themeModeKey = 'settings.theme_mode';
+  static const String _closeToTrayKey = 'settings.close_to_tray';
+  static const String _desktopNotificationsKey = 'settings.desktop_notifications';
 
   /// 读取主题模式原始值，未设置时返回 null。
   String? readThemeMode() => _preferences.getString(_themeModeKey);
@@ -22,6 +36,19 @@ class SettingsStore {
   /// 写入主题模式原始值。
   Future<void> writeThemeMode(String value) =>
       _preferences.setString(_themeModeKey, value);
+
+  /// 关闭窗口时最小化到托盘（默认开启）。
+  bool readCloseToTray() => _preferences.getBool(_closeToTrayKey) ?? true;
+
+  Future<void> writeCloseToTray(bool value) =>
+      _preferences.setBool(_closeToTrayKey, value);
+
+  /// 切歌时显示桌面通知（默认开启）。
+  bool readDesktopNotifications() =>
+      _preferences.getBool(_desktopNotificationsKey) ?? true;
+
+  Future<void> writeDesktopNotifications(bool value) =>
+      _preferences.setBool(_desktopNotificationsKey, value);
 }
 
 final settingsStoreProvider = Provider<SettingsStore>(

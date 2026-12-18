@@ -17,20 +17,24 @@ import '../../features/player/presentation/player_binding.dart';
 import '../../features/player/presentation/queue_panel.dart';
 import '../../features/player/presentation/widgets/player_bar.dart';
 import '../navigation/app_destination.dart';
+import 'mini_player_controller.dart';
+import 'mini_player_view.dart';
 
 /// 应用外壳：桌面端为侧边栏 + 内容区 + 底部播放栏，移动端为底部导航。
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final miniPlayer = ref.watch(miniPlayerEnabledProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (AppBreakpoints.isCompact(constraints.maxWidth)) {
           return _MobileShell(navigationShell: navigationShell);
         }
+        if (miniPlayer) return const MiniPlayerView();
         return _DesktopShell(navigationShell: navigationShell);
       },
     );

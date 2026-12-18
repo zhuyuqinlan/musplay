@@ -46,3 +46,16 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Android release signing
+/android/key.properties
+/android/app/*.jks
+/android/app/*.keystore
+
+# Release output
+/dist/
+
+# Kotlin compiler session data
+/android/.kotlin/
+/android/release.p12
+/android/app/*.p12

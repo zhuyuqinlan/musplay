@@ -420,3 +420,15 @@ PlayerBar(
 - 没有独立静音状态：`volume <= 0` 视为静音，`onToggleMute` 在 0 与 1 之间切换。
 - 错误 / 播放完毕提示通过外壳内的 `ref.listen(playerStateProvider)` 触发，不使用全局状态；桌面端 SnackBar 预留 `playerBarHeight + 12` 的底部边距，避免遮挡播放栏。
 - `PlayerProgress` 在总时长未知时**不使用**无限进度动画（改用静态轨道），避免测试与减少动效场景下出现永不结束的动画。
+
+## 9. 阶段 4–6 页面与平台界面
+
+- **收藏夹 / 历史 / 歌单顶部切换**：使用 `SegmentedButton` 放在页面标题下方（本地收藏 / Bilibili 收藏夹、最近播放 / Bilibili 历史、本地歌单 / 稍后再看）；宽度受限时保持两项不换行，图标 18px。
+- **曲库列表项（`LibraryListTile`）**：封面 96×54（本地音乐 / 歌单无封面时使用 48×48 图标容器），圆角 8；标题 `titleSmall`（最多 2 行），副标题 `bodySmall onSurfaceVariant`（作者 · 音质 · 时长 / 进度）；行内左右 8、上下 8，尾部为 `PopupMenuButton`（`more_vert`，tooltip「更多操作」）。
+- **列表操作**：每个列表区块顶部使用 `Wrap` 放置「播放全部」「全部加入队列」等 `FilledButton.tonal` / `OutlinedButton`；危险操作（删除歌单、清空记录）必须二次确认。
+- **分页**：列表底部使用 22px 线性加载指示；错误时显示「加载失败」+「重试」文字按钮，不改变上方已加载内容。
+- **下载任务卡**：`Card`（1px 描边）内 72×42 缩略图 + 标题 / 状态 / 大小 + 任务操作图标（暂停 / 继续 / 重试 / 删除，全部带 tooltip），下方 4px `LinearProgressIndicator`；完成后右侧显示「播放」按钮。
+- **歌单详情**：页头返回按钮 + 溢出菜单（重命名 / 删除）；空态引导去搜索视频。
+- **Mini Player**：桌面端 420×200 小窗口，`Scaffold` 实底 `surface`；单行封面 50 + 标题 / 作者 + 右上「恢复完整窗口」；中部全宽进度条（可拖动）；底部居中 上一首 / 播放 40 / 下一首。不显示侧边栏与底部导航。
+- **桌面设置**：设置页新增「桌面」分组（仅 Linux / Windows），包含「关闭窗口时最小化到托盘」「桌面通知」两个 `SwitchListTile`。
+- **Android 通知**：使用 `drawable/ic_stat_music` 白色矢量通知图标；应用图标为强调色圆角底 + 白色波形。

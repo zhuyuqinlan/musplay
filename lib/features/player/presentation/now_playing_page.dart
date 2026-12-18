@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/layout/mini_player_controller.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/utils/breakpoints.dart';
 import 'player_binding.dart';
@@ -282,7 +283,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     return Scaffold(
       body: Stack(
         children: [
-          // 顶栏：左侧「收起」，右侧溢出菜单留给阶段 4。
+          // 顶栏：左侧「收起」，桌面端右侧进入 Mini Player。
           Positioned(
             top: 0,
             left: 0,
@@ -299,6 +300,22 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               ),
             ),
           ),
+          if (!compact)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: IconButton(
+                  tooltip: '迷你播放器',
+                  onPressed: () {
+                    ref.read(miniPlayerEnabledProvider.notifier).toggle();
+                    widget.onClose();
+                  },
+                  icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                ),
+              ),
+            ),
           Padding(
             padding: EdgeInsets.fromLTRB(
               pagePadding,

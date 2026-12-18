@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/audio_stream.dart';
 import '../../../data/repositories/audio_stream_repository.dart';
+import '../../playlist/application/local_library_controller.dart';
 import '../domain/playback_item.dart';
 import '../domain/player_state.dart';
 import '../infrastructure/just_audio_engine.dart';
@@ -21,6 +22,9 @@ Future<AudioStream?> resolvePlaybackStream(
   PlaybackItem item, {
   bool forceRefresh = false,
 }) async {
+  if (item.isLocal) {
+    return AudioStream.local(item.localPath!);
+  }
   final result = await repository.resolve(
     bvid: item.bvid.isEmpty ? null : item.bvid,
     aid: item.aid > 0 ? item.aid : null,
@@ -52,6 +56,13 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
         resolvePlaybackStream(repository, item, forceRefresh: forceRefresh),
     positionStore: SharedPreferencesPlaybackPositionStore(preferences),
     engineInitError: ref.watch(engineInitErrorProvider),
+    onTrackStarted: (item) {
+      unawaited(
+        ref
+            .read(localLibraryControllerProvider.notifier)
+            .recordRecent(item.toStoredTrack()),
+      );
+    },
   );
   ref.onDispose(coordinator.dispose);
   return coordinator;

@@ -1,4 +1,5 @@
 import '../../../data/models/audio_stream.dart';
+import '../../../data/models/local_library.dart';
 import '../../../data/models/video_detail.dart';
 
 /// 播放队列中的曲目。
@@ -18,6 +19,7 @@ class PlaybackItem {
     this.preferredStreamId,
     this.preferredSource,
     this.preferredQualityLabel,
+    this.localPath,
   });
 
   final String id;
@@ -28,6 +30,11 @@ class PlaybackItem {
   final int aid;
   final int cid;
   final Duration duration;
+
+  /// 本地音频文件路径；非空时直接从本地播放，不再解析 playurl。
+  final String? localPath;
+
+  bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
   /// 用户选择的音质 id（如 30280 / 30251），为空时自动选择最高可用音质。
   final int? preferredStreamId;
@@ -55,6 +62,42 @@ class PlaybackItem {
       preferredStreamId: selectedStream?.id,
       preferredSource: selectedStream?.source,
       preferredQualityLabel: selectedStream?.qualityLabel,
+    );
+  }
+
+  /// 从本地存储的曲目快照恢复。
+  factory PlaybackItem.fromStoredTrack(StoredTrack track) {
+    return PlaybackItem(
+      id: track.id,
+      title: track.title,
+      author: track.author,
+      coverUrl: track.coverUrl,
+      bvid: track.bvid,
+      aid: track.aid,
+      cid: track.cid,
+      duration: track.duration,
+      preferredStreamId: track.preferredStreamId,
+      preferredSource: track.preferredSource,
+      preferredQualityLabel: track.preferredQualityLabel,
+      localPath: track.localPath,
+    );
+  }
+
+  /// 转换为可序列化的本地曲目快照。
+  StoredTrack toStoredTrack() {
+    return StoredTrack(
+      id: id,
+      title: title,
+      author: author,
+      coverUrl: coverUrl,
+      bvid: bvid,
+      aid: aid,
+      cid: cid,
+      durationMs: duration.inMilliseconds,
+      preferredStreamId: preferredStreamId,
+      preferredSource: preferredSource,
+      preferredQualityLabel: preferredQualityLabel,
+      localPath: localPath,
     );
   }
 }

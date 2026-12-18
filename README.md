@@ -1,6 +1,6 @@
 # Musplay
 
-Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，目标平台为 Windows 10 / 11、Linux（优先 KDE Plasma + Wayland，兼容 X11）与 Android。
+Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，目标平台为 Windows 10 / 11（amd64 / arm64）、Linux（amd64 / arm64，优先 KDE Plasma + Wayland，兼容 X11）与 Android。
 
 项目采用纯客户端架构，不引入自建后端服务，不绕过 Bilibili 的登录、会员权限或其他访问限制。
 
@@ -11,32 +11,30 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 | 阶段 1 | 项目基础：工程初始化、依赖、目录结构、主题、响应式布局、导航 | 已完成 |
 | 阶段 2 | Bilibili API：网络层、扫码登录、用户信息、搜索、视频信息、音频流 | 已完成 |
 | 阶段 3 | 播放器：统一播放接口、队列、进度控制、后台播放、系统媒体控制 | 已完成 |
-| 阶段 4 | 音乐管理：收藏夹、播放列表、历史记录、稍后再看、本地音乐、下载 | 未开始 |
-| 阶段 5 | 平台适配：Windows 系统托盘、Linux Wayland / MPRIS、Android 后台播放、Mini Player | 未开始 |
-| 阶段 6 | 打包与发布：Windows 安装包、Linux AppImage / DEB、Android APK | 未开始 |
+| 阶段 4 | 音乐管理：收藏夹、播放列表、历史记录、稍后再看、本地音乐、下载 | 已完成 |
+| 阶段 5 | 平台适配：系统托盘、关闭到托盘、窗口记忆、桌面通知、快捷键、Mini Player、Android 后台播放 | 已完成 |
+| 阶段 6 | 打包与发布：Windows 安装包、Linux DEB / RPM / AppImage、Android APK、GitHub Actions 发版 | 已完成 |
 
 详细进度与验证记录见 [docs/progress.md](docs/progress.md)。
 
-## 功能规划
+## 功能
 
 - **Bilibili 账号**：二维码登录、退出登录、登录态持久化、Cookie 安全存储、用户信息、登录过期检测。
-- **音乐内容**：收藏夹、稍后再看、历史记录、个人空间视频、视频搜索、BV / AV 号解析。
-- **音频播放**：Bilibili 音频流解析（按接口实际返回选择编码与码率，支持 FLAC / AAC 等）、播放控制、进度拖动、音量、倍速、循环、随机、播放队列、后台播放、错误重试、系统媒体按键。
-- **播放列表**：创建 / 删除歌单、歌曲增删、收藏、最近播放、队列管理、批量添加。
-- **下载**：合法可访问音频资源的下载任务管理、进度展示、暂停与继续、本地音频播放。
-- **桌面端**：系统托盘、最小化到托盘、关闭后后台播放、全局媒体按键、系统媒体信息、桌面通知、窗口尺寸记忆、Mini Player、快捷键；Linux 优先适配 Wayland 并评估 MPRIS 2.0。
-- **Android**：后台播放、锁屏媒体控制、通知栏控制、耳机按键、音频焦点、来电中断处理、后台播放服务。
+- **音乐内容**：收藏夹（分页）、稍后再看、观看历史、视频搜索、BV / AV 号与链接解析、视频详情。
+- **音频播放**：Bilibili 音频流解析（DASH / 杜比 / Hi-Res 无损，按接口实际返回排序）、播放控制、进度拖动、音量、倍速、循环、随机、播放队列、后台播放、错误重试、断点恢复、系统媒体按键。
+- **本地音乐管理**：本地歌单（创建 / 重命名 / 删除 / 曲目增删 / 批量播放与入队）、本地收藏、最近播放、稍后再看、下载完成与手动导入的本地音频播放。
+- **下载**：合法可访问音频资源的下载任务管理、进度展示、断点续传、暂停与继续、重试、删除与文件清理。
+- **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、桌面通知、快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）、Mini Player 小窗口、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
+- **Android**：后台播放前台服务、通知栏与锁屏媒体控制、耳机按键、音频焦点、通知权限请求、预测性返回适配。
 
 ## 技术栈
-
-当前阶段已引入：
 
 - Flutter / Dart（Flutter 3.50.3，Dart 3.14.3）
 - [material_ui](https://pub.dev/packages/material_ui)（Flutter 官方 Material UI 库）
 - [flutter_riverpod](https://pub.dev/packages/flutter_riverpod)（状态管理）
 - [go_router](https://pub.dev/packages/go_router)（页面路由）
-- [dio](https://pub.dev/packages/dio)（HTTP 请求）
-- [shared_preferences](https://pub.dev/packages/shared_preferences)（主题等轻量设置持久化）
+- [dio](https://pub.dev/packages/dio)（HTTP 请求 / 音频下载）
+- [shared_preferences](https://pub.dev/packages/shared_preferences)（主题、设置、本地曲库与下载任务元数据）
 - [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage)（Bilibili Cookie 与 refresh_token 安全存储）
 - [qr_flutter](https://pub.dev/packages/qr_flutter)（登录二维码渲染）
 - [crypto](https://pub.dev/packages/crypto)（WBI 签名 MD5）
@@ -47,11 +45,9 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [audio_service_mpris](https://pub.dev/packages/audio_service_mpris)（Linux MPRIS 2.0）
 - [audio_service_win](https://pub.dev/packages/audio_service_win)（Windows SMTC）
 - [audio_session](https://pub.dev/packages/audio_session)（音频会话与中断处理）
-
-后续阶段按需引入并在引入前审计许可证：
-
-- 本地数据：Hive 或 SQLite
-- 平台适配：系统托盘、窗口管理、全局媒体按键等
+- [path_provider](https://pub.dev/packages/path_provider)（应用数据 / 下载目录）
+- [file_selector](https://pub.dev/packages/file_selector)（本地音频导入）
+- [window_manager](https://pub.dev/packages/window_manager) + [tray_manager](https://pub.dev/packages/tray_manager)（桌面窗口管理与系统托盘）
 
 依赖许可证审计记录见 [docs/licenses.md](docs/licenses.md)。
 
@@ -59,7 +55,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 
 ```text
 lib/
-├── app/                  # 应用入口、路由、主题、外壳布局、导航定义
+├── app/                  # 应用入口、路由、主题、外壳布局、Mini Player、导航定义
 │   ├── app.dart
 │   ├── router.dart
 │   ├── layout/
@@ -67,11 +63,11 @@ lib/
 │   └── theme/
 ├── core/                 # 通用基础设施
 │   ├── constants/
-│   ├── network/          # 阶段 2：Dio 客户端与统一错误处理
-│   ├── storage/          # 本地存储封装
+│   ├── network/          # Dio 客户端、Cookie、WBI 签名、统一错误处理
+│   ├── storage/          # SharedPreferences / 安全存储 / 本地曲库 JSON 存储
 │   ├── utils/
 │   └── widgets/
-├── data/                 # 模型、仓库与服务（阶段 2 起逐步填充）
+├── data/                 # 模型、仓库与服务
 │   ├── models/
 │   ├── repositories/
 │   └── services/
@@ -79,17 +75,22 @@ lib/
 │   ├── auth/
 │   ├── home/
 │   ├── search/
+│   ├── library/
 │   ├── playlist/
 │   ├── favorites/
 │   ├── history/
 │   ├── player/
 │   ├── download/
 │   └── settings/
-├── platform/             # 平台适配器（阶段 5）
-│   ├── windows/
-│   ├── linux/
-│   └── android/
+├── platform/             # 平台适配器
+│   └── desktop/          # 窗口记忆、系统托盘、桌面通知
 └── main.dart
+
+packaging/
+├── linux/                # nfpm 配置、desktop 入口、AppRun、AppImage 打包脚本
+└── windows/              # Inno Setup 安装包脚本
+
+.github/workflows/release.yml   # 多平台构建、签名与 GitHub Release 发版
 ```
 
 架构设计见 [docs/architecture.md](docs/architecture.md)，视觉与交互规范见 [docs/design.md](docs/design.md)。
@@ -98,9 +99,22 @@ lib/
 
 仓库使用 [mise](https://mise.jdx.dev/) 管理 Flutter 与 Java 版本，配置见 `mise.toml`。
 
-Linux 构建 `flutter_secure_storage` 需要系统开发包 `libsecret`（Fedora：`sudo dnf install libsecret-devel`，Debian/Ubuntu：`sudo apt install libsecret-1-dev`）；运行时需要可用的密钥环（KDE KWallet / GNOME Keyring）。密钥环不可用时应用会降级为内存 Cookie，不会崩溃。
+Linux 构建 `flutter_secure_storage` 需要系统开发包 `libsecret`（Fedora：`sudo dnf install libsecret-devel`，Debian/Ubuntu：`sudo apt install libsecret-1-dev`）；桌面托盘与窗口管理需要 GTK 3、X11、Xi 开发包（Debian/Ubuntu：`libgtk-3-dev libx11-dev libxi-dev`）。运行时需要可用的密钥环（KDE KWallet / GNOME Keyring）；密钥环不可用时应用会降级为内存 Cookie，不会崩溃。
 
-Linux 桌面端播放所需 libmpv 由构建脚本自动下载并随应用 `bundle/lib/libmpv.so.2` 分发（LGPL-3.0-or-later，SHA-256 校验，缓存于 `~/.cache/musplay/libmpv`，首次构建需联网），运行时不依赖系统安装的 mpv / libmpv，只需要常规桌面环境与系统音频服务（PipeWire / PulseAudio / ALSA）。系统媒体控制通过 MPRIS 2.0（D-Bus）提供，不依赖 X11。
+Linux 桌面端播放所需 libmpv 由 `linux/libmpv.cmake` 在构建时下载并随应用 `bundle/lib/libmpv.so.2` 分发（LGPL-3.0-or-later，SHA-256 校验，缓存于 `~/.cache/musplay/libmpv`，首次构建需联网），运行时不依赖系统安装的 mpv / libmpv，只需要常规桌面环境与系统音频服务（PipeWire / PulseAudio / ALSA）。Windows 由 `windows/libmpv.cmake` 下载 x86_64 / arm64 的 LGPL libmpv-r29 并随应用打包 `libmpv-2.dll`。系统媒体控制通过 MPRIS 2.0（D-Bus）与 WinRT SMTC 提供。
+
+```bash
+make pub-get          # flutter pub get
+make check            # flutter analyze + flutter test
+make run-linux        # 或 make run / make run-android / make run-windows
+make build-linux      # Linux release
+make build-apk        # Android release APK
+make linux-packages   # 当前架构 DEB + RPM + AppImage（需 nfpm）
+make signing-key      # 生成发布用 GPG 密钥
+make help             # 查看全部目标
+```
+
+等价的原生命令：
 
 ```bash
 flutter pub get
@@ -113,6 +127,47 @@ flutter run -d windows    # 需在 Windows 主机执行
 
 > 若 Android 构建提示找不到 `flutter_embedding_debug` 产物，可临时覆盖引擎镜像：
 > `FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com flutter build apk --debug`。
+
+## 发版（GitHub Actions）
+
+`.github/workflows/release.yml` 在推送 `v*` 标签或手动触发（`workflow_dispatch`，可填写版本号）时执行：
+
+1. `flutter analyze` 与 `flutter test`。
+2. Linux（amd64 / arm64）：构建 release bundle，打包并**签名** `.deb`、`.rpm`，生成 AppImage。
+3. Windows（amd64 / arm64）：构建 release，生成 Inno Setup 安装包与便携 zip。
+4. Android：使用 release keystore 签名并生成 APK。
+5. 汇总所有产物，生成 `SHA256SUMS` 及其 GPG 分离签名 `SHA256SUMS.asc`，发布到 GitHub Release。
+
+发布前只需在仓库 Secrets 中配置 **一个** 私钥：
+
+| Secret | 说明 |
+| --- | --- |
+| `GPG_PRIVATE_KEY` | ASCII armored 的 GPG 私钥（或 Base64），同时用于签名 DEB / RPM / `SHA256SUMS`，并确定性派生 Android APK 签名密钥（必需） |
+
+生成无口令发布密钥（与 `~/dev/netgw` 的方式一致）：
+
+```bash
+./scripts/gen-signing-key.sh
+# 把输出的 private.asc 完整内容保存为 GitHub Actions secret: GPG_PRIVATE_KEY
+```
+
+同一把 GPG 私钥保持稳定时，DEB / RPM 签名密钥与派生出的 Android 签名证书都保持稳定，APK 可覆盖安装；轮换 `GPG_PRIVATE_KEY` 会同时改变两者。Android 密钥在 CI 中通过 `scripts/derive-android-keystore.sh` 从私钥确定性派生，无需额外 Keystore secret。
+
+验证签名示例：
+
+```bash
+# 导入发布公钥（Release 附带）
+gpg --import musplay-signing-key.asc
+# DEB
+./musplay-verify-deb-signature.sh musplay_0.6.0_amd64.deb
+# RPM
+rpm --checksig musplay-0.6.0-1.amd64.rpm
+# 全部产物
+sha256sum -c SHA256SUMS
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+Linux arm64 构建使用原生 `ubuntu-24.04-arm` 运行器与从 Flutter 源码拉取的原生 arm64 Dart SDK；Windows arm64 使用 `windows-11-arm` 运行器与原生 arm64 Flutter 工具链。
 
 ## 免责声明
 
