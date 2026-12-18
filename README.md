@@ -100,7 +100,7 @@ lib/
 
 Linux 构建 `flutter_secure_storage` 需要系统开发包 `libsecret`（Fedora：`sudo dnf install libsecret-devel`，Debian/Ubuntu：`sudo apt install libsecret-1-dev`）；运行时需要可用的密钥环（KDE KWallet / GNOME Keyring）。密钥环不可用时应用会降级为内存 Cookie，不会崩溃。
 
-Linux 播放引擎 `media_kit` 运行时需要系统 `libmpv`（Fedora：`sudo dnf install mpv-libs`，Debian/Ubuntu：`sudo apt install libmpv2`）；`media_kit_libs_linux` 不打包 libmpv，打包阶段（阶段 6）会随 AppImage / DEB 一并处理。系统媒体控制通过 MPRIS 2.0（D-Bus）提供，不依赖 X11。
+Linux 桌面端播放所需 libmpv 由构建脚本自动下载并随应用 `bundle/lib/libmpv.so.2` 分发（LGPL-3.0-or-later，SHA-256 校验，缓存于 `~/.cache/musplay/libmpv`，首次构建需联网），运行时不依赖系统安装的 mpv / libmpv，只需要常规桌面环境与系统音频服务（PipeWire / PulseAudio / ALSA）。系统媒体控制通过 MPRIS 2.0（D-Bus）提供，不依赖 X11。
 
 ```bash
 flutter pub get

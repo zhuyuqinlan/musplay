@@ -21,8 +21,8 @@ flutter run -d android   # Android 设备 / 模拟器
 ## 系统依赖（Linux 构建 / 运行）
 
 - `libsecret` 开发包：Fedora `libsecret-devel`，Debian/Ubuntu `libsecret-1-dev`（`flutter_secure_storage` 编译需要）；运行时需可用密钥环（KWallet / GNOME Keyring），不可用时降级为内存 Cookie，不崩溃。
-- `libmpv` 运行时：Fedora `mpv-libs`，Debian/Ubuntu `libmpv2`（`media_kit` 播放后端需要）。`media_kit_libs_linux` 不打包 libmpv。
-- 这些依赖缺失不会让 `flutter test`（纯 Dart 单测）失败，但会导致 `flutter build linux` 或桌面运行失败。
+- `libmpv`：Linux 构建时由 `linux/libmpv.cmake` 自动下载 LGPL 预编译库（`libmpv-r29`，SHA-256 校验，缓存于 `~/.cache/musplay/libmpv`）并随应用 `bundle/lib/libmpv.so.2` 分发，运行时不依赖系统 `mpv-libs`；可用 `-DLIBMPV_LOCAL_PATH=...` 指定本地库。Windows 由 `media_kit_libs_windows_audio` 随构建下载并打包 `libmpv-2.dll`。
+- `libsecret-devel` 缺失会导致 `flutter build linux` 失败（不会让 `flutter test` 失败）。
 
 ## 架构
 

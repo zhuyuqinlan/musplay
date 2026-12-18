@@ -286,7 +286,9 @@ class SettingsPage extends ConsumerWidget {
               'Musplay 是独立的非官方第三方应用，与 Bilibili 无关联，'
               '也未获得 Bilibili 的认可或背书。\n\n'
               'Musplay 原创代码采用 MIT License 开源；第三方依赖与资源'
-              '仍受各自许可证约束。',
+              '仍受各自许可证约束。\n\n'
+              '桌面端音频播放使用 libmpv（LGPL-3.0-or-later），'
+              '其许可证与源码信息见「开源许可」。',
             ),
           ),
         ),

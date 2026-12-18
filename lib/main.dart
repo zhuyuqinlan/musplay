@@ -1,4 +1,6 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
 import 'core/storage/preferences.dart';
+import 'core/utils/bundled_libmpv.dart';
 import 'features/player/application/player_providers.dart';
 import 'features/player/infrastructure/audio_service_handler.dart';
 
@@ -15,13 +18,31 @@ Future<void> main() async {
 
   final preferences = await SharedPreferences.getInstance();
 
+  // 随应用分发 LGPL libmpv 的许可证与源码信息（Linux bundle 内置 libmpv.so.2）。
+  LicenseRegistry.addLicense(() async* {
+    final notice =
+        await rootBundle.loadString('third_party/libmpv/README.txt');
+    final licenses = await rootBundle
+        .loadString('third_party/libmpv/THIRD_PARTY_LICENSES.txt');
+    yield LicenseEntryWithLineBreaks(
+      ['libmpv (LGPL-3.0-or-later)'],
+      '$notice\n\n$licenses',
+    );
+  });
+
   // 桌面端（Linux / Windows）使用 media_kit / libmpv 作为 just_audio 后端；
-  // Android 保持 just_audio 原生 ExoPlayer。
+  // Android 保持 just_audio 原生 ExoPlayer。Linux 优先使用随应用分发的
+  // libmpv，不依赖系统安装的 mpv / libmpv。
   String? engineInitError;
   try {
-    JustAudioMediaKit.ensureInitialized(linux: true, windows: true);
+    final libmpvPath = findBundledLibmpv();
+    JustAudioMediaKit.ensureInitialized(
+      linux: true,
+      windows: true,
+      libmpv: libmpvPath,
+    );
   } catch (error) {
-    engineInitError = '桌面播放引擎初始化失败，请确认已安装 libmpv（Linux：mpv-libs / libmpv2）。';
+    engineInitError = '桌面播放引擎初始化失败，请确认应用包完整（缺少 libmpv 动态库）。';
     debugPrint('JustAudioMediaKit 初始化失败：$error');
   }
 

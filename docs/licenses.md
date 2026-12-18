@@ -21,8 +21,8 @@
 | `just_audio` | 0.10.6 | MIT（Copyright 2019-2020 Ryan Heise） | 是 |
 | `just_audio_media_kit` | 2.1.0 | Unlicense（公有领域） | 是 |
 | `media_kit` | 1.2.6 | MIT（Copyright 2021 Hitesh Kumar Saini） | 是 |
-| `media_kit_libs_linux` | 1.2.1 | MIT | 是 |
-| `media_kit_libs_windows_audio` | 1.0.9 | MIT（打包的 libmpv 原生库需另行核实，见下） | 是 |
+| `media_kit_libs_linux` | 1.2.1 | MIT（不打包 libmpv） | 是 |
+| `media_kit_libs_windows_audio` | 1.0.9 | MIT（随构建下载并打包 libmpv-2.dll） | 是 |
 | `audio_service` | 0.18.19 | MIT（Copyright 2018-2021 Ryan Heise） | 是 |
 | `audio_service_mpris` | 0.2.1 | MIT（Copyright 2023 Boris Drazhzhov） | 是 |
 | `audio_service_win` | 0.1.0 | MIT（Copyright 2025 Hemant KArya） | 是 |
@@ -43,13 +43,18 @@
 
 ## 平台系统依赖说明
 
-- **Linux**：`flutter_secure_storage_linux` 依赖系统库 `libsecret`（Secret Service API）。编译需要开发包（Fedora：`libsecret-devel`，Debian/Ubuntu：`libsecret-1-dev`）；运行时需要可用的密钥环（KDE Plasma 的 KWallet / GNOME Keyring 等）。密钥环不可用时应用会降级为内存 Cookie（登录态不持久化），不会崩溃。播放引擎 `media_kit` 运行时依赖系统 `libmpv`（Fedora：`mpv-libs`，Debian/Ubuntu：`libmpv2` / `mpv`）；`media_kit_libs_linux` 仅提供 mimalloc 与初始化，不打包 libmpv。系统媒体控制由 `audio_service_mpris` 通过 D-Bus（MPRIS 2.0）提供，与 Wayland / X11 无关。
-- **Windows**：`media_kit_libs_windows_audio` 在构建时下载预编译的 libmpv（`mpv-dev-x86_64-20230924-git-652a1dd.7z`）并随应用分发；`audio_service_win` 通过 WinRT SMTC 提供系统媒体控制。
+- **Linux**：`flutter_secure_storage_linux` 依赖系统库 `libsecret`（Secret Service API）。编译需要开发包（Fedora：`libsecret-devel`，Debian/Ubuntu：`libsecret-1-dev`）；运行时需要可用的密钥环（KDE Plasma 的 KWallet / GNOME Keyring 等）。密钥环不可用时应用会降级为内存 Cookie（登录态不持久化），不会崩溃。播放所需的 libmpv **由应用自带**：`linux/libmpv.cmake` 在构建时从 `mpv_audio_kit` 的 `libmpv-r29` 发布下载 `libmpv_linux-x86_64.so` / `libmpv_linux-aarch64.so`（LGPL-3.0-or-later，SHA-256 校验），复制为 `bundle/lib/libmpv.so.2` 并随应用分发；运行时只需要桌面环境与系统音频服务（PipeWire / PulseAudio / ALSA），不依赖系统安装的 mpv / libmpv。系统媒体控制由 `audio_service_mpris` 通过 D-Bus（MPRIS 2.0）提供，与 Wayland / X11 无关。
+- **Windows**：`media_kit_libs_windows_audio` 在构建时下载预编译的 libmpv（`mpv-dev-x86_64-20230924-git-652a1dd.7z`）并随应用分发，运行时不需要安装 mpv；`audio_service_win` 通过 WinRT SMTC 提供系统媒体控制。
 - **Android**：`flutter_secure_storage` 使用 Android Keystore / EncryptedSharedPreferences；`qr_flutter` 为纯 Dart 渲染，无额外系统依赖。
 - **Windows**：`flutter_secure_storage` 使用 Windows 凭据管理器；`win32` 包用于窗口相关适配。
 
 ## 特别说明
 
-- **libmpv / FFmpeg 原生库**：mpv 默认以 GPLv2+ 构建，使用 `-Dgpl=false` 构建时为 LGPL。`media_kit_libs_linux` 不随包分发 libmpv，Linux 使用发行版提供的系统库；`media_kit_libs_windows_audio` 会下载并随应用分发预编译的 libmpv-2.dll，其具体构建选项与许可证文本需在阶段 6 发布前核实，并在应用许可页与发行包中附带对应许可证与源码获取方式（如为 GPL 构建）。Musplay 采用 MIT 开源协议，可通过附带许可证与源码获取说明满足 GPL/LGPL 合规要求。
+- **libmpv / FFmpeg 原生库（Linux，已随应用分发）**：
+  - 版本：`libmpv-r29`（mpv 0.42.0、FFmpeg 9.0.3 等），来源：`https://github.com/ales-drnz/mpv_audio_kit/releases/tag/libmpv-r29`，由 `https://github.com/ales-drnz/libmpv-scripts`（commit `3fbfc862975b740732bf57ede0199f110708f88d`）以 LGPL 构建，许可证为 **LGPL-3.0-or-later**。
+  - 固定校验：`libmpv_linux-x86_64.so` SHA-256 `566156c41224a8616996092008540c731d040e7be755a8e631de63a730c14b51`；`libmpv_linux-aarch64.so` SHA-256 `2a06f5afc251c2f6f0a9984cd3b537d5bbf98bc2e9bfeebd3b7de4f161cff1cd`。
+  - 许可证文本与源码说明已随仓库保存在 `third_party/libmpv/README.txt`、`third_party/libmpv/THIRD_PARTY_LICENSES.txt`（由 `main()` 注册到 Flutter `LicenseRegistry`，在应用「开源许可」页展示）。
+  - 合规方式：libmpv 作为独立动态库（`bundle/lib/libmpv.so.2`）加载，用户可替换为自行构建的版本；源码获取方式见 `third_party/libmpv/README.txt`（包含上游源码地址与 SHA-256 固定信息）。Musplay 原创代码保持 MIT License。
+- **libmpv（Windows）**：`media_kit_libs_windows_audio` 会下载并随应用分发预编译的 `libmpv-2.dll`（`mpv-dev-x86_64-20230924-git-652a1dd.7z`），其具体构建选项与许可证文本需在阶段 6 发布前核实，并在发行包中附带对应许可证与源码获取方式。
 - `audio_service_mpris`（Linux MPRIS）与 `audio_service_win`（Windows SMTC）为社区维护的 `audio_service` 平台实现，均为 MIT 许可证；Windows 构建与 SMTC 行为需在 Windows 主机实测。
 - 不引入任何 PolyForm Noncommercial License 或其他非商业许可证下的代码（包括参考项目 Biu 的代码）。

@@ -118,12 +118,13 @@ features/<feature>/
 | 平台 | 播放后端 | 系统媒体控制 |
 | --- | --- | --- |
 | Android | `just_audio`（ExoPlayer） | `audio_service`（MediaSessionService、通知栏、锁屏、耳机按键）+ `audio_session` |
-| Linux | `just_audio` + `just_audio_media_kit`（media_kit / libmpv） | `audio_service` + `audio_service_mpris`（D-Bus MPRIS 2.0，Wayland / X11 通用） |
+| Linux | `just_audio` + `just_audio_media_kit`（media_kit / 随应用分发的 LGPL libmpv） | `audio_service` + `audio_service_mpris`（D-Bus MPRIS 2.0，Wayland / X11 通用） |
 | Windows | `just_audio` + `just_audio_media_kit`（media_kit / libmpv） | `audio_service` + `audio_service_win`（WinRT SMTC） |
 
 - 不使用 just_audio 的播放列表 / 引擎层 shuffle / gapless；每次只加载单个音频源，队列、循环、随机全部由 `PlaybackCoordinator` 控制，规避桌面后端差异。
 - 不使用 `StreamAudioSource`（media_kit 后端不支持）；使用 `AudioSource.uri` 并传入 `Referer` / `User-Agent`。
-- `main()` 中初始化顺序：`JustAudioMediaKit.ensureInitialized(linux: true, windows: true)` → `AudioSessionConfiguration.music()` → 创建协调器 → `AudioService.init(MusplayAudioHandler)`；桌面引擎初始化失败时记录错误并通过 `engineInitErrorProvider` 传入协调器，界面显示可读错误而不崩溃。
+- 桌面 libmpv 由应用自带：Linux 由 `linux/libmpv.cmake` 在构建时下载并校验 LGPL `libmpv-r29`，安装到 `bundle/lib/libmpv.so.2`；Windows 由 `media_kit_libs_windows_audio` 打包 `libmpv-2.dll`。运行时 `findBundledLibmpv()` 定位随包库并传给 `JustAudioMediaKit.ensureInitialized(libmpv: ...)`，不依赖系统安装 mpv / libmpv。
+- `main()` 中初始化顺序：注册 libmpv 许可证（`LicenseRegistry`）→ `JustAudioMediaKit.ensureInitialized(linux: true, windows: true, libmpv: findBundledLibmpv())` → `AudioSessionConfiguration.music()` → 创建协调器 → `AudioService.init(MusplayAudioHandler)`；桌面引擎初始化失败时记录错误并通过 `engineInitErrorProvider` 传入协调器，界面显示可读错误而不崩溃。
 - 全部组件运行在主 isolate（audio_service 0.18 默认行为，`audio_service_mpris` 纯 Dart D-Bus 实现要求主 isolate）。
 
 ### 分层

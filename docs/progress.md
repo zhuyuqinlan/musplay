@@ -59,7 +59,8 @@
   - 设置页新增账号分组（登录 / 过期 / 已登录信息 / 退出登录 / 密钥环不可用提示）；桌面侧边栏新增账号入口。
 - 设计：由 designer 产出 `docs/design.md` 与设计 tokens（`app_tokens.dart`、`app_colors.dart`），更新主题、侧边栏、页面骨架、播放栏与首页视觉；新增页面遵循同一设计语言。
 - 架构评估：由 oracle 评估阶段 2 方案，采纳 Cookie 作用域与过期、安全存储降级、`buvid3`、二维码轮询生命周期、音频流 headers 与候选地址、WBI 重试一次、阶段 2 不提前抽象播放引擎等建议（见 [architecture.md](architecture.md)）。
-- 文档：更新 `README.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
+- 随应用分发 libmpv：`linux/libmpv.cmake` 在构建时下载并校验 LGPL-3.0-or-later 的 `libmpv-r29`（x86_64 / aarch64），安装到 `bundle/lib/libmpv.so.2`；`findBundledLibmpv()` 在运行时优先加载随包库；`third_party/libmpv/` 保存许可证与源码说明并注册到 `LicenseRegistry`。Windows 由 `media_kit_libs_windows_audio` 随构建打包 `libmpv-2.dll`。
+- 文档：更新 `README.md`、`AGENTS.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
 
 ### 验证记录
 
@@ -98,20 +99,21 @@
 - 入口初始化：`main()` 中初始化 `JustAudioMediaKit`、`audio_session`、`ProviderContainer` 与 `AudioService.init`；桌面引擎初始化失败时通过 `engineInitErrorProvider` 提示而不崩溃。
 - 视频详情页：音频流单选（RadioGroup）、推荐标记、`立即播放` 与 `加入队列` 按钮、刷新与加载状态。
 - 播放器 UI：由 designer 更新 `docs/design.md` 第 8 章与设计 tokens，实现播放栏（桌面底部 / 移动端紧凑条）、全屏播放页、队列面板与播放控件（进度、缓冲、音量、倍速、循环、随机、错误重试）。
-- 文档：更新 `README.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
+- 随应用分发 libmpv：`linux/libmpv.cmake` 在构建时下载并校验 LGPL-3.0-or-later 的 `libmpv-r29`（x86_64 / aarch64），安装到 `bundle/lib/libmpv.so.2`；`findBundledLibmpv()` 在运行时优先加载随包库；`third_party/libmpv/` 保存许可证与源码说明并注册到 `LicenseRegistry`。Windows 由 `media_kit_libs_windows_audio` 随构建打包 `libmpv-2.dll`。
+- 文档：更新 `README.md`、`AGENTS.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
 
 ### 验证记录
 
 | 命令 | 结果 |
 | --- | --- |
 | `flutter analyze` | `No issues found!` |
-| `flutter test` | 51 个测试全部通过：播放协调器 13 项（候选地址 / 刷新重试 / 运行时错误恢复 / 队列与循环随机 / 音量倍速 / 断点恢复 / 引擎初始化失败）、AudioHandler 映射 1 项、视频详情播放操作 1 项、播放器 UI 3 项（桌面播放栏 / 全屏页 / 队列面板、移动端紧凑条、错误重试），以及阶段 1/2 原有测试 |
-| `flutter build linux --debug` | 成功：`build/linux/x64/debug/bundle/musplay`（已安装 `libsecret-devel`，使用系统真实头文件） |
+| `flutter test` | 53 个测试全部通过：播放协调器 13 项（候选地址 / 刷新重试 / 运行时错误恢复 / 队列与循环随机 / 音量倍速 / 断点恢复 / 引擎初始化失败）、AudioHandler 映射 1 项、视频详情播放操作 1 项、播放器 UI 3 项（桌面播放栏 / 全屏页 / 队列面板、移动端紧凑条、错误重试）、随包 libmpv 路径查找 2 项，以及阶段 1/2 原有测试 |
+| `flutter build linux --debug` | 成功：`build/linux/x64/debug/bundle/musplay`；bundle 内已包含 `lib/libmpv.so.2`（libmpv-r29，SHA-256 校验通过），运行不依赖系统 libmpv（已安装 `libsecret-devel` 用于编译） |
 | `flutter build apk --debug` | 成功：`build/app/outputs/flutter-apk/app-debug.apk`（含 audio_service 权限、Service、Receiver 与 `AudioServiceActivity`；使用 `FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com` 覆盖 TUNA 镜像缺失的引擎产物） |
 
 ### 待实测确认（真实设备 / 桌面环境）
 
-- Linux：需安装 `mpv-libs`（libmpv）；验证 MPRIS 在 KDE Plasma（Wayland）与 X11 下的播放 / 暂停 / 切歌 / 进度表现；`audio_service_mpris` 已知不支持相对 Seek、Volume、Shuffle。
+- Linux：libmpv 已随应用打包（`bundle/lib/libmpv.so.2`，LGPL-3.0-or-later），运行时无需安装 `mpv-libs`；验证在只提供桌面环境的系统上的播放，以及 MPRIS 在 KDE Plasma（Wayland）与 X11 下的播放 / 暂停 / 切歌 / 进度表现（`audio_service_mpris` 已知不支持相对 Seek、Volume、Shuffle）。
 - Windows：在 Windows 主机验证构建、`media_kit_libs_windows_audio` 下载 libmpv、`audio_service_win` 的 SMTC 行为。
 - Android 真机：后台播放保活、通知栏 / 锁屏控制、耳机按键、来电中断与音频焦点恢复。
 - 真实网络环境下的音频流播放、候选地址切换、120 分钟地址过期后的 seek 恢复、Hi-Res / 杜比音轨权限。
