@@ -60,7 +60,24 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - name: Run tests
+        shell: bash
+        run: |
+          set +e
+          flutter test --reporter expanded > /tmp/flutter-test.log 2>&1
+          status=$?
+          cat /tmp/flutter-test.log
+          if [ $status -ne 0 ]; then
+            mkdir -p ci-logs
+            cp /tmp/flutter-test.log ci-logs/flutter-test.log
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B ci-debug-log
+            git add ci-logs/flutter-test.log
+            git commit -m "ci: capture flutter test failure log [skip ci]"
+            git push origin ci-debug-log --force
+          fi
+          exit $status
 
   linux:
     name: Linux ${{ matrix.arch }} packages
