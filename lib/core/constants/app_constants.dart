@@ -1,0 +1,10 @@
+/// 应用级常量。
+class AppConstants {
+  const AppConstants._();
+
+  static const String appName = 'Musplay';
+  static const String appVersion = '0.1.0';
+  static const String appDescription = '跨平台 Bilibili 音频播放器';
+  static const String copyrightHolder = 'zhuyuqinlan';
+  static const String copyrightYear = '2026';
+}
