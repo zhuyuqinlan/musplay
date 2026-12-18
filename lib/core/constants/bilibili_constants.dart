@@ -15,7 +15,7 @@ class BilibiliConstants {
 
   /// 拉取音频流 CDN 时必须携带的请求头。
   static Map<String, String> get streamHeaders => const {
-        'Referer': referer,
-        'User-Agent': userAgent,
-      };
+    'Referer': referer,
+    'User-Agent': userAgent,
+  };
 }

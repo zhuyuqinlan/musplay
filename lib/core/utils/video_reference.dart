@@ -24,7 +24,8 @@ VideoReference? parseVideoReference(String input) {
     return VideoReference(bvid: 'BV${bvMatch.group(1)}');
   }
 
-  final avMatch = _avPattern.firstMatch(text) ?? _bareAvPattern.firstMatch(text);
+  final avMatch =
+      _avPattern.firstMatch(text) ?? _bareAvPattern.firstMatch(text);
   if (avMatch != null) {
     final aid = int.tryParse(avMatch.group(1)!);
     if (aid != null && aid > 0) return VideoReference(aid: aid);

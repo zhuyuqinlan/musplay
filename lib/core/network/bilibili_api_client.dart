@@ -30,10 +30,7 @@ Dio createBilibiliDio({HttpClientAdapter? adapter}) {
 
 /// Bilibili API 客户端：统一处理 Cookie、WBI 签名、响应解析与错误映射。
 class BilibiliApiClient {
-  BilibiliApiClient({
-    required this.dio,
-    required this.cookieStore,
-  });
+  BilibiliApiClient({required this.dio, required this.cookieStore});
 
   static const Duration _wbiKeyTtl = Duration(hours: 6);
 
@@ -120,9 +117,7 @@ class BilibiliApiClient {
         url,
         queryParameters: query.isEmpty ? null : query,
         options: Options(
-          headers: {
-            if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
-          },
+          headers: {if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader},
         ),
       );
 

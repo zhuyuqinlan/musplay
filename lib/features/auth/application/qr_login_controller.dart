@@ -54,8 +54,9 @@ class QrLoginController extends Notifier<QrLoginState> {
 
     _polling = true;
     try {
-      final result =
-          await ref.read(authRepositoryProvider).pollQrLogin(qrcodeKey);
+      final result = await ref
+          .read(authRepositoryProvider)
+          .pollQrLogin(qrcodeKey);
       if (generation != _generation) return;
       switch (result.status) {
         case QrPollStatus.success:
@@ -96,5 +97,5 @@ class QrLoginController extends Notifier<QrLoginState> {
 
 final qrLoginControllerProvider =
     NotifierProvider.autoDispose<QrLoginController, QrLoginState>(
-  QrLoginController.new,
-);
+      QrLoginController.new,
+    );

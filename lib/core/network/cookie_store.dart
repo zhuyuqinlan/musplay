@@ -33,12 +33,12 @@ class StoredCookie {
   }
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'value': value,
-        'domain': domain,
-        'hostOnly': hostOnly,
-        'expiresAt': expiresAt?.millisecondsSinceEpoch,
-      };
+    'name': name,
+    'value': value,
+    'domain': domain,
+    'hostOnly': hostOnly,
+    'expiresAt': expiresAt?.millisecondsSinceEpoch,
+  };
 
   static StoredCookie? fromJson(dynamic json) {
     if (json is! Map) return null;
@@ -89,8 +89,12 @@ class CookieStore {
     }
   }
 
-  bool get hasSessionCookie =>
-      _cookies.any((cookie) => cookie.name == 'SESSDATA' && cookie.value.isNotEmpty && !cookie.isExpired);
+  bool get hasSessionCookie => _cookies.any(
+    (cookie) =>
+        cookie.name == 'SESSDATA' &&
+        cookie.value.isNotEmpty &&
+        !cookie.isExpired,
+  );
 
   String? valueOf(String name) {
     for (final cookie in _cookies.reversed) {
@@ -119,13 +123,15 @@ class CookieStore {
     DateTime? expiresAt,
   }) async {
     await ensureLoaded();
-    _upsert(StoredCookie(
-      name: name,
-      value: value,
-      domain: domain,
-      hostOnly: hostOnly,
-      expiresAt: expiresAt,
-    ));
+    _upsert(
+      StoredCookie(
+        name: name,
+        value: value,
+        domain: domain,
+        hostOnly: hostOnly,
+        expiresAt: expiresAt,
+      ),
+    );
     await _persist();
   }
 
@@ -169,12 +175,14 @@ class CookieStore {
       if (!names.contains(name)) continue;
       final value = pair.substring(index + 1);
       if (value.isEmpty) continue;
-      _upsert(StoredCookie(
-        name: name,
-        value: value,
-        domain: 'bilibili.com',
-        hostOnly: false,
-      ));
+      _upsert(
+        StoredCookie(
+          name: name,
+          value: value,
+          domain: 'bilibili.com',
+          hostOnly: false,
+        ),
+      );
       changed = true;
     }
     if (changed) await _persist();
@@ -249,10 +257,12 @@ class CookieStore {
   }
 
   void _remove(String name, String domain, bool hostOnly) {
-    _cookies.removeWhere((cookie) =>
-        cookie.name == name &&
-        cookie.domain == domain &&
-        cookie.hostOnly == hostOnly);
+    _cookies.removeWhere(
+      (cookie) =>
+          cookie.name == name &&
+          cookie.domain == domain &&
+          cookie.hostOnly == hostOnly,
+    );
   }
 
   void _pruneExpired() {

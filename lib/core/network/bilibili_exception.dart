@@ -18,10 +18,7 @@ sealed class BilibiliException implements Exception {
       case -658:
         return BilibiliAuthException(code: code);
       case -352:
-        return BilibiliRiskControlException(
-          '请求校验失败，请稍后重试',
-          code: code,
-        );
+        return BilibiliRiskControlException('请求校验失败，请稍后重试', code: code);
       case -412:
         return BilibiliRiskControlException(
           '请求被 Bilibili 风控拦截，请稍后重试',
@@ -29,16 +26,10 @@ sealed class BilibiliException implements Exception {
         );
       case -799:
       case -509:
-        return BilibiliRiskControlException(
-          '请求过于频繁，请稍后重试',
-          code: code,
-        );
+        return BilibiliRiskControlException('请求过于频繁，请稍后重试', code: code);
       case -403:
       case -689:
-        return BilibiliPermissionException(
-          '没有访问权限，可能需要登录或相应会员权限',
-          code: code,
-        );
+        return BilibiliPermissionException('没有访问权限，可能需要登录或相应会员权限', code: code);
       case -404:
       case 11010:
       case 62002:
@@ -82,9 +73,7 @@ sealed class BilibiliException implements Exception {
             code: -403,
           );
         }
-        return BilibiliNetworkException(
-          '服务返回异常（HTTP ${status ?? '未知'}）',
-        );
+        return BilibiliNetworkException('服务返回异常（HTTP ${status ?? '未知'}）');
       case DioExceptionType.cancel:
         return const BilibiliNetworkException('请求已取消');
       case DioExceptionType.badCertificate:
@@ -96,8 +85,7 @@ sealed class BilibiliException implements Exception {
 
 /// 账号未登录或登录已过期。
 final class BilibiliAuthException extends BilibiliException {
-  const BilibiliAuthException({super.code})
-      : super('登录已过期，请重新登录');
+  const BilibiliAuthException({super.code}) : super('登录已过期，请重新登录');
 }
 
 /// 风控拦截、请求校验失败或频率限制。

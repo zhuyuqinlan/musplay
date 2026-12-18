@@ -33,35 +33,35 @@ ResponseBody _jsonBody(
 }
 
 Map<String, dynamic> _navNotLoggedIn() => {
-      'code': -101,
-      'message': '账号未登录',
-      'data': {
-        'isLogin': false,
-        'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
-      },
-    };
+  'code': -101,
+  'message': '账号未登录',
+  'data': {
+    'isLogin': false,
+    'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+  },
+};
 
 Map<String, dynamic> _searchData() => {
-      'code': 0,
-      'message': '0',
-      'data': {
-        'page': 1,
-        'pagesize': 20,
-        'numResults': 1,
-        'numPages': 1,
-        'result': [
-          {
-            'bvid': 'BV1xx411c7mD',
-            'aid': 170001,
-            'title': '<em class="keyword">周杰伦</em> 晴天',
-            'author': 'UP 主',
-            'mid': 99,
-            'pic': '//i0.hdslb.com/cover.jpg',
-            'duration': '4:02',
-          }
-        ],
+  'code': 0,
+  'message': '0',
+  'data': {
+    'page': 1,
+    'pagesize': 20,
+    'numResults': 1,
+    'numPages': 1,
+    'result': [
+      {
+        'bvid': 'BV1xx411c7mD',
+        'aid': 170001,
+        'title': '<em class="keyword">周杰伦</em> 晴天',
+        'author': 'UP 主',
+        'mid': 99,
+        'pic': '//i0.hdslb.com/cover.jpg',
+        'duration': '4:02',
       },
-    };
+    ],
+  },
+};
 
 void main() {
   group('BilibiliApiClient', () {
@@ -179,7 +179,8 @@ void main() {
         dio: createBilibiliDio(adapter: adapter),
         cookieStore: CookieStore(MemoryKeyValueStore()),
       );
-      final detail = await VideoApi(client).fetchVideoDetail(bvid: 'BV1xx411c7mD');
+      final detail = await VideoApi(client)
+          .fetchVideoDetail(bvid: 'BV1xx411c7mD');
       expect(detail.title, '测试视频');
       expect(detail.pages.single.cid, 1001);
     });
@@ -197,7 +198,8 @@ void main() {
                 'code': 0,
                 'message': '',
                 'refresh_token': 'refresh-token-1',
-                'url': 'https://passport.biligame.com/crossDomain'
+                'url':
+                    'https://passport.biligame.com/crossDomain'
                     '?SESSDATA=from%2Curl&bili_jct=csrf-url&DedeUserID=42',
               },
             },
@@ -234,14 +236,22 @@ void main() {
       expect(cookieStore.valueOf('bili_jct'), 'csrf-url');
       expect(cookieStore.valueOf('DedeUserID'), '42');
       expect(cookieStore.valueOf('buvid3'), 'b3-value');
-      expect(await secureStore.read('bilibili.refresh_token'), 'refresh-token-1');
+      expect(
+        await secureStore.read('bilibili.refresh_token'),
+        'refresh-token-1',
+      );
     });
 
     test('轮询中间状态不会被当作错误抛出', () async {
       final adapter = _FakeAdapter((options) {
         return _jsonBody({
           'code': 0,
-          'data': {'code': 86090, 'message': '已扫码未确认', 'url': '', 'refresh_token': ''},
+          'data': {
+            'code': 86090,
+            'message': '已扫码未确认',
+            'url': '',
+            'refresh_token': '',
+          },
         });
       });
       final client = BilibiliApiClient(

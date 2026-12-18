@@ -96,10 +96,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     ),
                   ),
                   const SizedBox(width: AppTokens.space3),
-                  FilledButton(
-                    onPressed: _submit,
-                    child: const Text('搜索'),
-                  ),
+                  FilledButton(onPressed: _submit, child: const Text('搜索')),
                 ],
               ),
             ),
@@ -110,14 +107,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               SearchIdle() => const _SearchHint(),
               SearchLoading() => const _SearchSkeleton(),
               SearchError(:final message) => _SearchErrorView(
-                  message: message,
-                  onRetry: () =>
-                      ref.read(searchControllerProvider.notifier).retry(),
-                ),
+                message: message,
+                onRetry: () =>
+                    ref.read(searchControllerProvider.notifier).retry(),
+              ),
               SearchLoaded() => _SearchResults(
-                  state: state,
-                  scrollController: _scrollController,
-                ),
+                state: state,
+                scrollController: _scrollController,
+              ),
             },
           ),
         ],
@@ -228,13 +225,13 @@ class _SearchSkeleton extends StatelessWidget {
     final appColors = context.appColors;
     final base = appColors.shimmerBase;
     Widget bar({required double width, required double height}) => Container(
-          width: width,
-          height: height,
-          decoration: BoxDecoration(
-            color: base,
-            borderRadius: BorderRadius.circular(AppTokens.radiusXs),
-          ),
-        );
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: base,
+        borderRadius: BorderRadius.circular(AppTokens.radiusXs),
+      ),
+    );
 
     return Center(
       child: ConstrainedBox(
@@ -326,10 +323,7 @@ class _SearchErrorView extends StatelessWidget {
 }
 
 class _SearchResults extends ConsumerWidget {
-  const _SearchResults({
-    required this.state,
-    required this.scrollController,
-  });
+  const _SearchResults({required this.state, required this.scrollController});
 
   final SearchLoaded state;
   final ScrollController scrollController;
@@ -488,7 +482,9 @@ class _VideoListItem extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(AppTokens.radiusXs),
+                            borderRadius: BorderRadius.circular(
+                              AppTokens.radiusXs,
+                            ),
                           ),
                           child: Text(
                             formatDuration(video.durationSeconds),

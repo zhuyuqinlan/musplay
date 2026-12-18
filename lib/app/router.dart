@@ -34,10 +34,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
         ],
       ),
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginPage(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
       GoRoute(
         path: '/video/:routeId',
         builder: (context, state) => VideoDetailPage(
@@ -52,11 +49,11 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 Widget _pageFor(AppDestination destination) => switch (destination) {
-      AppDestination.home => const HomePage(),
-      AppDestination.search => const SearchPage(),
-      AppDestination.favorites => const FavoritesPage(),
-      AppDestination.history => const HistoryPage(),
-      AppDestination.playlists => const PlaylistsPage(),
-      AppDestination.downloads => const DownloadsPage(),
-      AppDestination.settings => const SettingsPage(),
-    };
+  AppDestination.home => const HomePage(),
+  AppDestination.search => const SearchPage(),
+  AppDestination.favorites => const FavoritesPage(),
+  AppDestination.history => const HistoryPage(),
+  AppDestination.playlists => const PlaylistsPage(),
+  AppDestination.downloads => const DownloadsPage(),
+  AppDestination.settings => const SettingsPage(),
+};

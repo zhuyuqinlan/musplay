@@ -10,11 +10,7 @@ class HistoryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return const ModulePlaceholderPage(
       destination: AppDestination.history,
-      features: [
-        '同步 Bilibili 历史播放记录',
-        '记录本地最近播放',
-        '从历史记录继续播放',
-      ],
+      features: ['同步 Bilibili 历史播放记录', '记录本地最近播放', '从历史记录继续播放'],
     );
   }
 }

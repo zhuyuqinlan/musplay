@@ -60,11 +60,7 @@ class AppTheme {
           side: BorderSide(color: outline),
         ),
       ),
-      dividerTheme: DividerThemeData(
-        color: outline,
-        thickness: 1,
-        space: 1,
-      ),
+      dividerTheme: DividerThemeData(color: outline, thickness: 1, space: 1),
       listTileTheme: ListTileThemeData(
         shape: rounded(AppTokens.radiusMd),
         iconColor: colorScheme.onSurfaceVariant,
@@ -142,7 +138,9 @@ class AppTheme {
       ),
       searchBarTheme: SearchBarThemeData(
         elevation: const WidgetStatePropertyAll(0),
-        backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainerLow),
+        backgroundColor: WidgetStatePropertyAll(
+          colorScheme.surfaceContainerLow,
+        ),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         overlayColor: WidgetStatePropertyAll(appColors.hover),
         side: WidgetStatePropertyAll(BorderSide(color: outline)),
@@ -204,9 +202,7 @@ class AppTheme {
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 500),
         decoration: BoxDecoration(
-          color: isDark
-              ? colorScheme.inverseSurface
-              : const Color(0xFF2A2735),
+          color: isDark ? colorScheme.inverseSurface : const Color(0xFF2A2735),
           borderRadius: BorderRadius.circular(AppTokens.radiusSm),
         ),
         textStyle: base.textTheme.bodySmall?.copyWith(
@@ -226,6 +222,21 @@ class AppTheme {
         linearTrackColor: colorScheme.surfaceContainerHighest,
         circularTrackColor: Colors.transparent,
         strokeCap: StrokeCap.round,
+      ),
+      // 音量滑杆：细轨道 + 小圆点，悬停时圆点放大（M3 默认行为）。
+      sliderTheme: SliderThemeData(
+        activeTrackColor: colorScheme.primary,
+        inactiveTrackColor: colorScheme.surfaceContainerHighest,
+        thumbColor: colorScheme.primary,
+        overlayColor: appColors.accentSoft(),
+        trackHeight: AppTokens.playerProgressHeight,
+        trackShape: const RoundedRectSliderTrackShape(),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: AppTokens.radiusXs,
+        ),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        showValueIndicator: ShowValueIndicator.never,
+        padding: EdgeInsets.zero,
       ),
       scrollbarTheme: ScrollbarThemeData(
         thumbColor: WidgetStatePropertyAll(

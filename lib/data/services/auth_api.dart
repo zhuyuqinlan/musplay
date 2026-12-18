@@ -52,9 +52,8 @@ class AuthApi {
   }
 
   /// 获取 nav 原始响应（未登录时 `code == -101`，但 `data.wbi_img` 仍存在）。
-  Future<Map<String, dynamic>> fetchNavRaw() => _client.getRawJson(
-        '${BilibiliConstants.apiBase}/x/web-interface/nav',
-      );
+  Future<Map<String, dynamic>> fetchNavRaw() =>
+      _client.getRawJson('${BilibiliConstants.apiBase}/x/web-interface/nav');
 
   /// 登录后补充 `buvid3` / `buvid4`。
   Future<void> ensureBuvid() => _client.ensureBuvid();

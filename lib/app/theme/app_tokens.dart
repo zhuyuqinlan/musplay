@@ -31,11 +31,49 @@ abstract final class AppTokens {
   // ---- 组件尺寸 ----
   static const double sidebarWidth = 232;
   static const double playerBarHeight = 78;
+
+  /// 移动端紧凑播放条高度。
+  static const double playerBarHeightCompact = 64;
   static const double controlHit = 44; // 最小可点击区域
   static const double coverSm = 48;
   static const double coverMd = 96;
   static const double coverLg = 160;
+
+  /// 全屏播放页封面边长（上限）。
+  static const double coverXl = 320;
   static const double qrSize = 200;
+
+  // ---- 播放器 ----
+  /// 播放栏主播放键直径。
+  static const double playerPlaySize = 48;
+
+  /// 全屏播放页主播放键直径。
+  static const double playerPlaySizeLg = 64;
+
+  /// 进度条轨道高度（播放栏 / 播放页共用）。
+  static const double playerProgressHeight = 4;
+
+  /// 窄播放栏顶部细进度条高度。
+  static const double playerProgressThin = 2;
+  static const double playerProgressThumb = 14;
+
+  /// 音量滑杆宽度。
+  static const double playerVolumeWidth = 96;
+
+  /// 桌面播放队列面板宽度。
+  static const double queuePanelWidth = 360;
+
+  /// 移动端队列 Sheet 高度占屏幕比例。
+  static const double queueSheetHeightFactor = 0.7;
+
+  /// 播放栏布局分档：≥ 此宽度显示内嵌进度条与音量滑杆。
+  static const double playerBarWide = 1040;
+
+  /// 播放栏布局分档：≥ 此宽度保留内嵌进度条（隐藏时间与音量滑杆）。
+  static const double playerBarMedium = 760;
+
+  /// 倍速可选项。
+  static const List<double> playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
   // ---- 动效时长 ----
   static const Duration durationFast = Duration(milliseconds: 120);
@@ -54,17 +92,9 @@ abstract final class AppTokens {
 
   // ---- 阴影（仅浅色主题使用，深色主题以表面层级代替）----
   static const List<BoxShadow> shadowLow = [
-    BoxShadow(
-      color: Color(0x14000000),
-      blurRadius: 8,
-      offset: Offset(0, 2),
-    ),
+    BoxShadow(color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 2)),
   ];
   static const List<BoxShadow> shadowHigh = [
-    BoxShadow(
-      color: Color(0x1F000000),
-      blurRadius: 24,
-      offset: Offset(0, 8),
-    ),
+    BoxShadow(color: Color(0x1F000000), blurRadius: 24, offset: Offset(0, 8)),
   ];
 }

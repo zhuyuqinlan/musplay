@@ -11,18 +11,11 @@ class VideoApi {
   final BilibiliApiClient _client;
 
   /// 搜索视频（需要 WBI 签名与 `buvid3`）。
-  Future<VideoSearchResult> searchVideos(
-    String keyword, {
-    int page = 1,
-  }) async {
+  Future<VideoSearchResult> searchVideos(String keyword, {int page = 1}) async {
     await _client.ensureBuvid();
     final data = await _client.getData(
       '${BilibiliConstants.apiBase}/x/web-interface/wbi/search/type',
-      query: {
-        'search_type': 'video',
-        'keyword': keyword,
-        'page': page,
-      },
+      query: {'search_type': 'video', 'keyword': keyword, 'page': page},
       wbi: true,
     );
     if (data is! Map) {
@@ -36,12 +29,8 @@ class VideoApi {
     if ((bvid == null || bvid.isEmpty) && aid == null) {
       throw const BilibiliApiException('需要提供 BV 号或 AV 号');
     }
-    final normalizedBvid =
-        (bvid == null || bvid.isEmpty) ? null : bvid;
-    final query = <String, dynamic>{
-      'bvid': ?normalizedBvid,
-      'aid': ?aid,
-    };
+    final normalizedBvid = (bvid == null || bvid.isEmpty) ? null : bvid;
+    final query = <String, dynamic>{'bvid': ?normalizedBvid, 'aid': ?aid};
     try {
       final data = await _client.getData(
         '${BilibiliConstants.apiBase}/x/web-interface/wbi/view',

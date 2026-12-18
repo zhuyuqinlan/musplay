@@ -56,8 +56,8 @@ class WbiSigner {
     required WbiKeys keys,
     int? timestamp,
   }) {
-    final wts =
-        (timestamp ?? DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
+    final wts = (timestamp ?? DateTime.now().millisecondsSinceEpoch ~/ 1000)
+        .toString();
     final entries = <String, String>{};
     params.forEach((key, value) {
       if (value == null) return;
@@ -72,11 +72,15 @@ class WbiSigner {
 
     final sortedKeys = filtered.keys.toList()..sort();
     final query = sortedKeys
-        .map((key) =>
-            '${Uri.encodeComponent(key)}=${Uri.encodeComponent(filtered[key]!)}')
+        .map(
+          (key) =>
+              '${Uri.encodeComponent(key)}=${Uri.encodeComponent(filtered[key]!)}',
+        )
         .join('&');
 
-    final wRid = md5.convert(utf8.encode('$query${mixinKey(keys.imgKey, keys.subKey)}')).toString();
+    final wRid = md5
+        .convert(utf8.encode('$query${mixinKey(keys.imgKey, keys.subKey)}'))
+        .toString();
     return {...filtered, 'w_rid': wRid};
   }
 }

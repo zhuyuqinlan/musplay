@@ -103,9 +103,7 @@ class ModulePlaceholderPage extends StatelessWidget {
                   const SizedBox(height: AppTokens.space3),
                   for (final feature in features)
                     Padding(
-                      padding: const EdgeInsets.only(
-                        bottom: AppTokens.space3,
-                      ),
+                      padding: const EdgeInsets.only(bottom: AppTokens.space3),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -119,7 +117,10 @@ class ModulePlaceholderPage extends StatelessWidget {
                           ),
                           const SizedBox(width: AppTokens.space2),
                           Expanded(
-                            child: Text(feature, style: theme.textTheme.bodyMedium),
+                            child: Text(
+                              feature,
+                              style: theme.textTheme.bodyMedium,
+                            ),
                           ),
                         ],
                       ),

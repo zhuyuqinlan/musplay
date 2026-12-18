@@ -1,6 +1,6 @@
 # Musplay 设计规范
 
-> 版本：阶段 1 → 阶段 2 过渡基线。本文与 `lib/app/theme/` 中的代码保持同步，修改任一方需同步另一方。
+> 版本：阶段 3 播放器界面设计基线。本文与 `lib/app/theme/` 中的代码保持同步，修改任一方需同步另一方。
 
 ## 1. 设计原则
 
@@ -31,6 +31,8 @@
 | `success` | `#2E7D4F` | `#7CD6A3` | 登录成功、下载完成 |
 | `qrDarkModule / qrQuietZone` | 黑 / 白 | 黑 / 白 | 二维码，两种主题保持一致 |
 | `gradientStart / End` | `#6E56CF → #3B6FD6` | `#7C63E0 → #4480E8` | 仅封面遮罩/品牌视觉 |
+| `coverScrim` | `#000@45%` | 同左 | 封面上叠加文字的遮罩（不随主题变化） |
+| `progressBuffered` | `#6E56CF@12%` | `#BBA8FF@20%` | 进度条已缓冲段轨道色 |
 
 M3 表面使用约定：
 
@@ -110,7 +112,7 @@ M3 表面使用约定：
 
 | 名称 | 宽度 | 布局 |
 |---|---|---|
-| 紧凑 compact | < 840 | 底部 NavigationBar（5 项），无侧边栏，无播放栏（阶段 5 改为 Mini Player） |
+| 紧凑 compact | < 840 | 底部 NavigationBar（5 项），无侧边栏；有曲目时在导航上方显示 64px 紧凑播放条 |
 | 宽屏 wide | ≥ 840 | 左侧 232px 侧边栏 + 内容区 + 底部 78px 播放栏 |
 
 ### 4.2 桌面
@@ -161,7 +163,7 @@ M3 表面使用约定：
 三档：`coverSm 48`（播放栏）、`coverMd 96`（列表）、`coverLg 160`（详情页）。固定圆角 8（16:9 视频）/ 12（1:1 音频）。加载中使用 `shimmerBase` 占位，失败显示 `surfaceContainerHighest` + `broken_image_outlined`。
 
 ### 5.6 播放栏
-78px。左：封面 48 + 标题/副标题（最多 260px）。右：随机、上一首、播放（48px 实心圆）、下一首、循环、队列。空闲态：标题「未在播放」+ 说明，封面为低对比度占位，所有控制 `onPressed: null`。阶段 3 接入后：播放键启用强调色实底，切换 播放↔暂停 使用 `curveEmphasized`；新增 1px 高进度条贴在播放栏顶部。
+78px。激活态布局、宽度分档与组件规格见第 8 章。空闲态：标题「未在播放」+ 说明，封面为低对比度占位，所有控制 `onPressed: null`。播放键启用强调色实底，切换 播放↔暂停 使用 `curveEmphasized`；进度条内嵌于栏中部（窄栏时收为顶部 2px 细线）。
 
 ### 5.7 二维码登录面板
 ```
@@ -240,3 +242,181 @@ M3 表面使用约定：
 - 颜色优先 `colorScheme`；品牌语义色用 `context.appColors`。
 - 可点击区域 ≥ 44；所有图标按钮必须带 `tooltip`。
 - 不新增依赖、不复制第三方项目的素材。
+
+## 8. 阶段 3 播放器界面
+
+设计取向：**「电台」而非「视频播放器」**。没有画面时，封面就是舞台主角；界面用大面积留白、一枚清晰的封面和一条精确的进度条建立秩序感，不用模糊封面铺底、不用渐变光晕、不做频谱动画。强调色只落在播放键、进度条和激活态图标上，与原则 2 一致。
+
+### 8.1 桌面播放栏激活态（78px）
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────┐
+│ [封面48] 标题 / UP 主   1:23 ─────●────────────  -2:37   ⇄  ⏮  (⏸)  ⏭  ↻  🔊───●  1x  ☰³ │
+└────────────────────────────────────────────────────────────────────────────────────┘
+   ← 可点击，打开全屏播放页 →    ← 进度条（拖动区高 44） →       ← 控制 →      ← 音量 →  倍速 队列
+```
+
+| 区域 | 规格 |
+|---|---|
+| 封面 | `coverSm` 48，圆角 10，`PlayerCover` 统一处理加载/失败占位 |
+| 标题 / UP 主 | `titleSmall` / `bodySmall onSurfaceVariant`，各单行省略，最大宽 260；**封面与文字整体为一个可点击区域**，悬停 `hover` 叠层，圆角 14 |
+| 进度条 | `PlayerProgress`，轨道 4px，默认不显示圆点，悬停/拖动时圆点 14px 淡入；两侧时间 `labelSmall` 等宽数字，右侧显示**总时长**（不是剩余时间，与 B 站/网易云一致） |
+| 上一首 / 下一首 | 图标 24，点击区 44 |
+| 播放键 | 48 实心圆，`primary` 底；加载中保持底色 @70% 并以 18px 环形进度替换图标，尺寸不变 |
+| 随机 / 循环 | 图标 20；激活态图标变 `accent`，循环模式 tooltip 分别为「循环：关 / 列表 / 单曲」 |
+| 音量 | 静音键 + 96px 滑杆（已主题化 `sliderTheme`：轨道 4、圆点 6、无气泡） |
+| 倍速 | 文字按钮，`labelMedium` 等宽；非 1x 时显示如 `1.5x` 并用 `accent` |
+| 队列 | `queue_music` 图标 + 右上角 `accent` 角标显示数量（>99 显示 99+） |
+
+**宽度分档**（以播放栏自身宽度计，不含侧边栏）：
+
+| 宽度 | 变化 |
+|---|---|
+| ≥ 1040 | 完整布局：内嵌进度条 + 两侧时间 + 音量滑杆 |
+| ≥ 760 | 隐藏音量滑杆与时间文字，进度条占满中部；倍速、队列保留 |
+| < 760 | 进度条收为播放栏**顶部 2px 细线**（不可拖动），仅保留 封面/标题 · 随机 上一首 播放 下一首 循环 队列 |
+
+空闲态（无曲目）：标题「未在播放」+ 说明「从搜索或视频详情中选择音频开始播放」，封面为 `music_note` 占位，播放键置灰，其余按钮禁用；点击封面/标题无响应。
+
+### 8.2 全屏播放页
+
+**承载方式**：桌面端作为**内容区覆盖层**（`OverlayEntry` 或 `Stack` 覆盖在 `navigationShell` 之上、播放栏之下），侧边栏保留可见但不响应，播放栏继续显示——这样关闭时视觉上「落回」播放栏，有明确的来源感。移动端作为**根路由 push**（`/now-playing`，不带底部导航），使用预测性返回。
+
+```
+宽屏（≥ 840）                               紧凑（< 840）
+┌──────────────────────────────────┐        ┌──────────────────┐
+│  ‹ 收起                     ⋯    │        │  ‹               │
+│                                  │        │   ┌──────────┐   │
+│   ┌──────────┐   标题（titleLarge）│        │   │          │   │
+│   │          │   UP 主             │        │   │  封面     │   │
+│   │  封面    │                     │        │   │ (宽度-64) │   │
+│   │  ≤320    │   1:23 ─────●──────│        │   └──────────┘   │
+│   │          │   已缓冲 · 192K     │        │   标题（titleLarge）
+│   └──────────┘                     │        │   UP 主            │
+│                                  │        │                   │
+│        ⇄   ⏮   (⏸64)   ⏭   ↻     │        │ 1:23 ───●─── 3:45│
+│   🔊───●   1x   ☰ 队列 (3)        │        │  ⇄  ⏮  (⏸56) ⏭  ↻ │
+└──────────────────────────────────┘        │  🔊──●  1x  ☰ (3) │
+                                            └──────────────────┘
+```
+
+- **背景**：实底 `scaffold` 色。唯一允许的「氛围」是封面下方一层极淡的投影（`shadowHigh` 仅作用于封面，深色主题下不透明度降至 6%），让封面浮起即可。**不做**封面高斯模糊铺底、**不做**双色渐变。
+- **封面**：正方形，宽屏 320 / 紧凑 `min(宽度 − 64, 360)`，圆角 18；下方 24 留白（紧凑）/ 右侧 40 留白（宽屏）。
+- **文字**：标题 `titleLarge`，最多 2 行；UP 主 `bodyMedium onSurfaceVariant`；音质标识以 `labelMedium` 跟在 UP 主之后（如「某UP 主 · 192K」），不单独做胶囊。
+- **进度条**：全屏页圆点**常显**；两端时间 `bodySmall` 等宽；缓冲段颜色 `progressBuffered`。
+- **主控制**：一行居中，顺序 随机 · 上一首 · 播放(64/56) · 下一首 · 循环；图标 24，点击区 48。
+- **次级控制**：底部一行：音量（紧凑 96 / 宽屏 160）· 倍速 · 「队列」文字按钮带数量。
+- **顶栏**：左侧「收起」（`expand_more` / 移动端 `arrow_back`），右侧溢出菜单留给阶段 4（下载）。
+- **错误态**：封面区域不变，标题下方替换为 `error_outline` + 可读文案 + 「重试」`FilledButton.tonal`；控制行仅保留上一首/下一首（可跳过坏曲目）。
+- **过渡**（见 8.6）：封面从播放栏位置放大到位（`Hero`），其余内容 360ms 内自下而上 16px 位移淡入，按 封面 → 标题 → 进度 → 控制 分 4 段错开 40ms。
+
+### 8.3 播放队列面板
+
+- **桌面**：右侧固定面板（非 Dialog），宽 360，从右缘滑入覆盖内容区，播放栏仍可见可操作。点击面板外区域关闭。左侧 1px `outlineVariant` 分隔，无阴影。
+- **移动**：底部 Sheet，高度 70%，拖拽把手，可滚动。
+- **结构**：
+
+```
+播放队列 · 3 首                        [清空]
+─────────────────────────────────────────────
+♪ 标题（最多 2 行）                      ✕
+  UP 主 · 192K                         ← 当前曲目：左侧 3px accent 竖条 + 标题 primary
+   ▶▮▮ (音柱，仅播放中)
+─────────────────────────────────────────────
+  标题                                  ✕
+  UP 主 · 64K
+```
+
+- 列表项高 64–72，圆角 14，悬停 `hover`；**移除按钮默认隐藏**，悬停/长按时显示；当前曲目的移除按钮禁用（tooltip「正在播放」）。
+- 「清空」为 `TextButton`，队列 ≤ 1 时禁用；点击后直接清空，用 SnackBar「已清空队列」+ 「撤销」（若控制器支持）。
+- 来源标识：在 UP 主后以 `bodySmall` 显示音质（`AudioStream.qualityLabel`，如 `192K` / `Hi-Res 无损`），不做胶囊，避免与详情页的「推荐」标签混淆。
+- 空态：「队列是空的 / 在视频详情页选择音频流后点「加入队列」」，图标 `queue_music`。
+- 自动滚动到当前曲目（`Scrollable.ensureVisible`，200ms）。
+
+### 8.4 视频详情页播放操作
+
+与阶段 2 已有的 `_AudioStreamTile` 列表衔接：
+
+- **单选**：流卡片右侧增加 `Radio`（不改卡片布局，把原右侧的「FLAC/Dolby/AAC」来源胶囊移到第二行文字末尾）。选中项卡片描边变 `primary`、音质名称 `primary`；默认选中第一项（推荐）。
+- **操作按钮**：放在音频流区块标题右侧，紧跟「N 条」计数之后：
+
+```
+音频流   按接口实际返回的音质排序…          [N 条]  [＋ 加入队列]  [▶ 立即播放]
+```
+
+  「立即播放」`FilledButton.icon`（主操作），「加入队列」`OutlinedButton.icon`。两者高 44，间距 12。
+- **行为**：「立即播放」清空当前队列并以所选流为当前曲目播放；「加入队列」追加到队尾，不清空。均需先刷新 playurl（地址可能已过期），按钮内显示 18px 进度，完成后 SnackBar「已加入队列」。
+- **禁用条件**：流列表为空 / 未登录且需要登录 / 正在解析。禁用时 tooltip 说明原因，不再显示「第 3 阶段接入」。
+- 底部说明文案改为：「音频流地址有效期约 2 小时，过期后会自动重新解析。」
+
+### 8.5 状态反馈
+
+| 状态 | 位置 | 表现 |
+|---|---|---|
+| 缓冲中 | 播放键 | 图标替换为 18px 环形进度（`loading=true`），控制不中断，进度条停在当前位置 |
+| 加载中（解析流） | 播放栏标题区 | 标题显示曲目名，副标题显示「正在解析音频…」+ 12px 环形进度 |
+| 播放错误 | 播放栏 | 标题变 `error` 色 + 右侧出现 `error_outline` 图标按钮，点击打开全屏页显示错误态与「重试」；同时 SnackBar「无法播放，已跳过」（若自动跳过） |
+| 音频流过期 | 播放栏副标题 | 「正在刷新音频地址…」2s 后自动恢复，不打断播放；刷新失败则进入播放错误态 |
+| 队列为空（播完） | 播放栏 | 回到空闲态，SnackBar「队列已播放完毕」 |
+| 队列面板空态 | 面板 | 见 8.3 |
+| 后台播放被系统停止 | 重新进入应用时 | SnackBar「播放已暂停」+ 「继续」操作 |
+
+错误文案统一经 `ErrorMessage` 转换；网络错误提示「网络连接失败，请检查网络后重试」，403/过期提示「音频地址已过期，正在重新获取」。
+
+### 8.6 动效
+
+| 时刻 | 时长 / 曲线 | 说明 |
+|---|---|---|
+| 播放↔暂停图标 | 360ms `curveEmphasized` / 退出 `curveExit` | `AnimatedSwitcher` 缩放，暂停图标略小于播放图标形成「按下」感 |
+| 进度条已播放段 | 200ms `curveEnter`（拖动时 0ms） | 位置更新平滑但不滞后；拖动时即时跟手 |
+| 圆点出现 | 120ms `curveEnter` | 0 → 14px |
+| 进度条悬停轨道 | 120ms | 轨道高度 4 → 6（可选，仅全屏页） |
+| 播放栏 → 全屏页 | 360ms `curveEnter`，关闭 200ms `curveExit` | 封面 `Hero`；其余元素 4 段错开 40ms，位移 16px + 淡入 |
+| 队列面板 | 200ms `curveEnter` / 120ms `curveExit` | 桌面自右滑入；移动 Sheet 走平台默认 |
+| 音柱（正在播放标识） | 600ms 循环，3 根错开 120ms | 仅列表/队列中的当前曲目，高度 4–12px 往复；减少动效时静态显示 |
+| 缓冲环形进度 | 平台默认 | — |
+
+### 8.7 组件规格（已实现于 `lib/features/player/presentation/widgets/`）
+
+| 组件 | 文件 | API |
+|---|---|---|
+| `PlayerCover` | `player_cover.dart` | `size`, `url?`, `borderRadius?`, `iconSize?` |
+| `PlayerProgress` | `player_progress.dart` | `position`, `duration`, `buffered`, `onSeek?`（松手）, `onDrag?`（拖动中）, `thumbAlwaysVisible` |
+| `PlayerPlayButton` | `player_controls.dart` | `playing`, `loading`, `onPressed?`, `size` |
+| `PlayerIconButton` | 同上 | `tooltip`, `icon`, `onPressed?`, `selected`, `iconSize` |
+| `PlayerRepeatButton` / `PlayerShuffleButton` | 同上 | `mode: PlayerRepeatMode{off,all,one}` / `shuffle: bool`, `onPressed?` |
+| `PlayerSpeedButton` | 同上 | `speed`, `onChanged?`, `onPressed?`（覆盖为自定义菜单） |
+| `PlayerVolumeControl` | 同上 | `volume`, `muted`, `onChanged?`, `onToggleMute?`, `width` |
+| `PlayerBar` | `player_bar.dart` | 见下 |
+
+**`PlayerBar` 接入约束**：纯展示组件，不引入 Riverpod/控制器；`const PlayerBar()` 表示空闲态。接入时在 `app_shell.dart` 用 `ConsumerWidget` 包装并传参（见 `player_binding.dart`）。`compact: true` 为移动端紧凑布局：高 64、封面 40、仅保留 播放/下一首，顶部 2px 细进度；点击封面/标题打开全屏页。`coverHeroTag` 非空时封面参与 `Hero` 过渡。
+
+```dart
+PlayerBar(
+  title: state.current?.title, subtitle: state.current?.ownerName,
+  coverUrl: state.current?.coverUrl,
+  playing: state.isPlaying, loading: state.isBuffering,
+  position: state.position, duration: state.duration, buffered: state.buffered,
+  volume: state.volume, muted: state.isMuted, speed: state.speed,
+  shuffle: state.shuffle, repeat: state.repeat, queueCount: state.queue.length,
+  onTogglePlay: ..., onPrevious: ..., onNext: ..., onSeek: ...,
+  onVolumeChanged: ..., onToggleMute: ..., onSpeedChanged: ...,
+  onToggleShuffle: ..., onCycleRepeat: ..., onOpenQueue: ..., onOpenFullscreen: ...,
+)
+```
+
+所有回调可空，为 null 时对应按钮自动禁用；`title == null` 时所有控制禁用。
+
+**新增 tokens**：`coverXl 320`、`playerPlaySize 48`、`playerPlaySizeLg 64`、`playerBarHeightCompact 64`、`playerProgressHeight 4`、`playerProgressThin 2`、`playerProgressThumb 14`、`playerVolumeWidth 96`、`queuePanelWidth 360`、`queueSheetHeightFactor 0.7`、`playerBarWide 1040`、`playerBarMedium 760`、`playbackSpeeds`。**新增颜色**：`coverScrim`（`#000@45%`，封面遮罩）、`progressBuffered`（缓冲段轨道色）。
+
+### 8.8 状态接入约定
+
+| 文件 | 职责 |
+|---|---|
+| `player_binding.dart` | `PlayerBinding`：把 `PlayerState` + `PlaybackCoordinator` 映射为可空回调；`PlaybackRepeatMode` ↔ `PlayerRepeatMode` 的唯一转换点；`watchPlayerBinding(ref)` 以流状态优先、控制器同步快照兜底 |
+| `now_playing_page.dart` | `NowPlayingView`：全屏播放页内容，桌面由外壳 Stack 覆盖、移动由根路由 push 复用 |
+| `queue_panel.dart` | `QueuePanelBody` + `openQueueSheet(context)`：队列面板内容与移动端 Sheet |
+
+- 没有独立静音状态：`volume <= 0` 视为静音，`onToggleMute` 在 0 与 1 之间切换。
+- 错误 / 播放完毕提示通过外壳内的 `ref.listen(playerStateProvider)` 触发，不使用全局状态；桌面端 SnackBar 预留 `playerBarHeight + 12` 的底部边距，避免遮挡播放栏。
+- `PlayerProgress` 在总时长未知时**不使用**无限进度动画（改用静态轨道），避免测试与减少动效场景下出现永不结束的动画。

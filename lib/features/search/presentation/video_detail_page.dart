@@ -10,22 +10,68 @@ import '../../../data/models/audio_stream.dart';
 import '../../../data/models/json_utils.dart';
 import '../../../data/models/video_detail.dart';
 import '../../../data/models/video_detail_bundle.dart';
+import '../../player/application/player_providers.dart';
+import '../../player/domain/playback_item.dart';
 import '../application/video_detail_providers.dart';
 
 /// 视频详情与可用音频流页面。
-class VideoDetailPage extends ConsumerWidget {
-  const VideoDetailPage({
-    super.key,
-    required this.routeId,
-    this.page,
-  });
+class VideoDetailPage extends ConsumerStatefulWidget {
+  const VideoDetailPage({super.key, required this.routeId, this.page});
 
   final String routeId;
   final int? page;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final query = VideoDetailQuery(routeId, page: page);
+  ConsumerState<VideoDetailPage> createState() => _VideoDetailPageState();
+}
+
+class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
+  int _selectedStreamIndex = 0;
+  bool _busy = false;
+
+  Future<void> _playNow(VideoDetailBundle bundle, AudioStream stream) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final coordinator = ref.read(playbackCoordinatorProvider);
+    final item = PlaybackItem.fromVideoDetail(
+      detail: bundle.detail,
+      selectedStream: stream,
+      cid: bundle.selectedCid,
+    );
+    await coordinator.playItem(item);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final error = coordinator.state.errorMessage;
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    if (coordinator.state.hasError && error != null) {
+      messenger.showSnackBar(SnackBar(content: Text(error)));
+    } else {
+      messenger.showSnackBar(
+        SnackBar(content: Text('正在播放 · ${bundle.detail.title}')),
+      );
+    }
+  }
+
+  Future<void> _addToQueue(VideoDetailBundle bundle, AudioStream stream) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final coordinator = ref.read(playbackCoordinatorProvider);
+    final item = PlaybackItem.fromVideoDetail(
+      detail: bundle.detail,
+      selectedStream: stream,
+      cid: bundle.selectedCid,
+    );
+    final added = await coordinator.addToQueue(item);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(added ? '已加入队列' : '该视频已在播放队列中')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = VideoDetailQuery(widget.routeId, page: widget.page);
     final async = ref.watch(videoDetailProvider(query));
     final theme = Theme.of(context);
 
@@ -54,7 +100,10 @@ class VideoDetailPage extends ConsumerWidget {
           IconButton(
             tooltip: '刷新',
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ref.invalidate(videoDetailProvider(query)),
+            onPressed: () {
+              setState(() => _selectedStreamIndex = 0);
+              ref.invalidate(videoDetailProvider(query));
+            },
           ),
           const SizedBox(width: 4),
         ],
@@ -65,11 +114,31 @@ class VideoDetailPage extends ConsumerWidget {
           message: errorMessageFor(error),
           onRetry: () => ref.invalidate(videoDetailProvider(query)),
         ),
-        data: (bundle) => _DetailBody(
-          bundle: bundle,
-          routeId: routeId,
-          page: page,
-        ),
+        data: (bundle) {
+          final streams = bundle.playUrl.audioStreams;
+          final selectedIndex = streams.isEmpty
+              ? 0
+              : _selectedStreamIndex.clamp(0, streams.length - 1);
+          final selectedStream = streams.isEmpty
+              ? null
+              : streams[selectedIndex];
+          return _DetailBody(
+            bundle: bundle,
+            routeId: widget.routeId,
+            page: widget.page,
+            selectedIndex: selectedIndex,
+            onSelectStream: (index) {
+              setState(() => _selectedStreamIndex = index);
+            },
+            busy: _busy,
+            onPlayNow: selectedStream == null
+                ? null
+                : () => _playNow(bundle, selectedStream),
+            onAddToQueue: selectedStream == null
+                ? null
+                : () => _addToQueue(bundle, selectedStream),
+          );
+        },
       ),
     );
   }
@@ -132,11 +201,21 @@ class _DetailBody extends StatelessWidget {
     required this.bundle,
     required this.routeId,
     required this.page,
+    required this.selectedIndex,
+    required this.onSelectStream,
+    required this.busy,
+    this.onPlayNow,
+    this.onAddToQueue,
   });
 
   final VideoDetailBundle bundle;
   final String routeId;
   final int? page;
+  final int selectedIndex;
+  final ValueChanged<int> onSelectStream;
+  final bool busy;
+  final VoidCallback? onPlayNow;
+  final VoidCallback? onAddToQueue;
 
   @override
   Widget build(BuildContext context) {
@@ -208,39 +287,36 @@ class _DetailBody extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: AppTokens.space8),
-              _SectionTitle(
-                title: '可用音频流',
-                subtitle: '按接口实际返回的音质排序，优先展示更高品质音频',
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '${streams.length} 条',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSecondaryContainer,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+              _AudioSectionHeader(
+                streamCount: streams.length,
+                busy: busy,
+                onPlayNow: onPlayNow,
+                onAddToQueue: onAddToQueue,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppTokens.space3),
               if (streams.isEmpty)
                 const _EmptyStreamsCard()
               else
-                Column(
-                  children: [
-                    for (var i = 0; i < streams.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _AudioStreamTile(
-                          stream: streams[i],
-                          recommended: i == 0,
+                RadioGroup<int>(
+                  groupValue: selectedIndex,
+                  onChanged: (value) {
+                    if (value != null) onSelectStream(value);
+                  },
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < streams.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _AudioStreamTile(
+                            stream: streams[i],
+                            index: i,
+                            recommended: i == 0,
+                            selected: i == selectedIndex,
+                            onSelect: () => onSelectStream(i),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               const SizedBox(height: 14),
               Container(
@@ -260,8 +336,7 @@ class _DetailBody extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '音频流地址有效期约 2 小时，过期后需要重新解析。'
-                        '播放、缓冲与自动刷新将在第 3 阶段接入。',
+                        '音频流地址有效期约 2 小时，过期后会自动重新解析。',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                           height: 1.5,
@@ -474,15 +549,10 @@ class _MetaPill extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({
-    required this.title,
-    this.subtitle,
-    this.trailing,
-  });
+  const _SectionTitle({required this.title, this.subtitle});
 
   final String title;
   final String? subtitle;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -512,17 +582,125 @@ class _SectionTitle extends StatelessWidget {
             ],
           ),
         ),
-        ?trailing,
       ],
     );
   }
 }
 
+class _AudioSectionHeader extends StatelessWidget {
+  const _AudioSectionHeader({
+    required this.streamCount,
+    required this.busy,
+    this.onPlayNow,
+    this.onAddToQueue,
+  });
+
+  final int streamCount;
+  final bool busy;
+  final VoidCallback? onPlayNow;
+  final VoidCallback? onAddToQueue;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '可用音频流',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '按接口实际返回的音质排序，优先展示更高品质音频',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: AppTokens.space3,
+      runSpacing: AppTokens.space2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: colorScheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+          ),
+          child: Text(
+            '$streamCount 条',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSecondaryContainer,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        OutlinedButton.icon(
+          onPressed: busy ? null : onAddToQueue,
+          icon: const Icon(Icons.playlist_add_rounded, size: 18),
+          label: const Text('加入队列'),
+        ),
+        FilledButton.icon(
+          onPressed: busy ? null : onPlayNow,
+          icon: busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.play_arrow_rounded, size: 20),
+          label: const Text('立即播放'),
+        ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 760) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              titleBlock,
+              const SizedBox(height: AppTokens.space3),
+              Align(alignment: Alignment.centerRight, child: actions),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(child: titleBlock),
+            const SizedBox(width: AppTokens.space4),
+            actions,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _AudioStreamTile extends StatelessWidget {
-  const _AudioStreamTile({required this.stream, required this.recommended});
+  const _AudioStreamTile({
+    required this.stream,
+    required this.index,
+    required this.recommended,
+    required this.selected,
+    required this.onSelect,
+  });
 
   final AudioStream stream;
+  final int index;
   final bool recommended;
+  final bool selected;
+  final VoidCallback onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -543,99 +721,103 @@ class _AudioStreamTile extends StatelessWidget {
     final details = [
       if (stream.codecs.isNotEmpty) stream.codecs,
       if (stream.mimeType.isNotEmpty) stream.mimeType,
+      sourceLabel,
       '候选地址 ${stream.candidates.length} 个',
     ].join(' · ');
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Row(
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: recommended
-                    ? appColors.accentSoft()
-                    : colorScheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        side: BorderSide(
+          color: selected
+              ? colorScheme.primary
+              : colorScheme.outlineVariant.withValues(alpha: 0.6),
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: onSelect,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? appColors.accentSoft()
+                      : colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+                ),
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: selected
+                      ? appColors.accent
+                      : colorScheme.onSecondaryContainer,
+                ),
               ),
-              child: Icon(
-                icon,
-                size: 22,
-                color: recommended
-                    ? appColors.accent
-                    : colorScheme.onSecondaryContainer,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          stream.qualityLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (recommended) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: appColors.accent,
-                            borderRadius: BorderRadius.circular(AppTokens.radiusFull),
-                          ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
                           child: Text(
-                            '推荐',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: appColors.onAccent,
+                            stream.qualityLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: selected ? colorScheme.primary : null,
                               fontWeight: FontWeight.w600,
-                              fontSize: 10,
                             ),
                           ),
                         ),
+                        if (recommended) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: appColors.accent,
+                              borderRadius: BorderRadius.circular(
+                                AppTokens.radiusFull,
+                              ),
+                            ),
+                            child: Text(
+                              '推荐',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: appColors.onAccent,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    details,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                sourceLabel,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+                    const SizedBox(height: 4),
+                    Text(
+                      details,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 4),
+              Radio<int>(value: index),
+            ],
+          ),
         ),
       ),
     );

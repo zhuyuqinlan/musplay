@@ -14,7 +14,7 @@ abstract interface class SecureKeyValueStore {
 /// 基于系统密钥环 / 安全存储（Android Keystore、Windows 凭据管理器、Linux libsecret）的实现。
 class FlutterSecureKeyValueStore implements SecureKeyValueStore {
   FlutterSecureKeyValueStore({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
 

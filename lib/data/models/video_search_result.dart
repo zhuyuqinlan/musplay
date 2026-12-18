@@ -25,7 +25,9 @@ class VideoSearchResult {
     if (raw is List) {
       for (final item in raw) {
         if (item is Map) {
-          items.add(VideoSummary.fromSearchJson(Map<String, dynamic>.from(item)));
+          items.add(
+            VideoSummary.fromSearchJson(Map<String, dynamic>.from(item)),
+          );
         }
       }
     }

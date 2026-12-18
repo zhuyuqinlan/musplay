@@ -17,7 +17,10 @@ const _imgUrl =
 const _subUrl =
     'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png';
 
-ResponseBody _json(Map<String, dynamic> body, {Map<String, List<String>>? headers}) {
+ResponseBody _json(
+  Map<String, dynamic> body, {
+  Map<String, List<String>>? headers,
+}) {
   return ResponseBody.fromString(
     jsonEncode(body),
     200,
@@ -96,13 +99,23 @@ void main() {
         if (adapter.pollCalls == 1) {
           return _json({
             'code': 0,
-            'data': {'code': 86101, 'message': '未扫码', 'url': '', 'refresh_token': ''},
+            'data': {
+              'code': 86101,
+              'message': '未扫码',
+              'url': '',
+              'refresh_token': '',
+            },
           });
         }
         if (adapter.pollCalls == 2) {
           return _json({
             'code': 0,
-            'data': {'code': 86090, 'message': '已扫码未确认', 'url': '', 'refresh_token': ''},
+            'data': {
+              'code': 86090,
+              'message': '已扫码未确认',
+              'url': '',
+              'refresh_token': '',
+            },
           });
         }
         return _json(
@@ -182,7 +195,12 @@ void main() {
       }
       return _json({
         'code': 0,
-        'data': {'code': 86101, 'message': '未扫码', 'url': '', 'refresh_token': ''},
+        'data': {
+          'code': 86101,
+          'message': '未扫码',
+          'url': '',
+          'refresh_token': '',
+        },
       });
     });
 

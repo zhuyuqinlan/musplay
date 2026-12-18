@@ -101,7 +101,7 @@ class _HeroCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppTokens.radiusFull),
                 ),
                 child: Text(
-                  '阶段 2 · Bilibili API',
+                  '阶段 3 · 播放器',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: appColors.onAccent,
                     fontWeight: FontWeight.w600,
@@ -216,7 +216,7 @@ class _ProgressCard extends StatelessWidget {
   static const List<(int, String, String)> _phases = [
     (1, '项目基础', '已完成：工程初始化、依赖、目录结构、主题、响应式布局与导航'),
     (2, 'Bilibili API', '已完成：网络层、WBI 签名、扫码登录、用户信息、搜索、视频信息与音频流解析'),
-    (3, '播放器', '计划中：统一播放接口、队列、进度控制、后台播放与系统媒体控制'),
+    (3, '播放器', '已完成：统一播放接口、队列、循环/随机、进度/音量/倍速、错误恢复与断点恢复、后台播放与系统媒体控制'),
     (4, '音乐管理', '计划中：收藏夹、播放列表、历史记录、稍后再看与本地音乐'),
     (5, '平台适配', '计划中：系统托盘、Linux Wayland / MPRIS、Android 后台播放与 Mini Player'),
     (6, '打包与发布', '计划中：Windows 安装包、Linux AppImage / DEB、Android APK'),
@@ -236,10 +236,10 @@ class _ProgressCard extends StatelessWidget {
               if (i > 0) const Divider(indent: 20, endIndent: 20),
               ListTile(
                 leading: Icon(
-                  i <= 1
+                  i <= 2
                       ? Icons.check_circle_rounded
                       : Icons.radio_button_unchecked_rounded,
-                  color: i <= 1
+                  color: i <= 2
                       ? colorScheme.primary
                       : colorScheme.onSurfaceVariant,
                 ),

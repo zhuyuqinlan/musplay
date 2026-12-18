@@ -21,8 +21,9 @@ class SettingsPage extends ConsumerWidget {
     final theme = Theme.of(context);
     final themeMode = ref.watch(themeModeProvider);
     final authAsync = ref.watch(authControllerProvider);
-    final persistenceAvailable =
-        ref.watch(authRepositoryProvider).persistenceAvailable;
+    final persistenceAvailable = ref
+        .watch(authRepositoryProvider)
+        .persistenceAvailable;
 
     return PageScaffold(
       title: '设置',
@@ -63,76 +64,78 @@ class SettingsPage extends ConsumerWidget {
               ),
               data: (auth) => switch (auth) {
                 AuthLoggedIn(:final user) => Column(
-                    children: [
-                      ListTile(
-                        leading: ClipOval(
-                          child: SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: user.face.isEmpty
-                                ? Container(
-                                    color: theme.colorScheme.secondaryContainer,
-                                    child: Icon(
-                                      Icons.person_rounded,
-                                      color: theme.colorScheme
-                                          .onSecondaryContainer,
-                                    ),
-                                  )
-                                : Image.network(
-                                    user.face,
-                                    fit: BoxFit.cover,
-                                    headers: BilibiliConstants.streamHeaders,
-                                    errorBuilder: (context, error, stackTrace) =>
-                                        Container(
-                                      color: theme
-                                          .colorScheme.secondaryContainer,
-                                      child: Icon(
-                                        Icons.person_rounded,
-                                        color: theme.colorScheme
-                                            .onSecondaryContainer,
-                                      ),
-                                    ),
+                  children: [
+                    ListTile(
+                      leading: ClipOval(
+                        child: SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: user.face.isEmpty
+                              ? Container(
+                                  color: theme.colorScheme.secondaryContainer,
+                                  child: Icon(
+                                    Icons.person_rounded,
+                                    color:
+                                        theme.colorScheme.onSecondaryContainer,
                                   ),
-                          ),
-                        ),
-                        title: Text(
-                          user.uname,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          'UID ${user.mid} · Lv.${user.level}'
-                          '${user.isVip ? ' · 大会员' : ''}',
+                                )
+                              : Image.network(
+                                  user.face,
+                                  fit: BoxFit.cover,
+                                  headers: BilibiliConstants.streamHeaders,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      Container(
+                                        color: theme
+                                            .colorScheme
+                                            .secondaryContainer,
+                                        child: Icon(
+                                          Icons.person_rounded,
+                                          color: theme
+                                              .colorScheme
+                                              .onSecondaryContainer,
+                                        ),
+                                      ),
+                                ),
                         ),
                       ),
-                      const Divider(indent: 72),
-                      ListTile(
-                        leading: const Icon(Icons.logout_rounded),
-                        title: const Text('退出登录'),
-                        subtitle: const Text('清除本机保存的登录 Cookie'),
-                        onTap: () => confirmLogoutDialog(context, ref),
+                      title: Text(
+                        user.uname,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                    ],
-                  ),
+                      subtitle: Text(
+                        'UID ${user.mid} · Lv.${user.level}'
+                        '${user.isVip ? ' · 大会员' : ''}',
+                      ),
+                    ),
+                    const Divider(indent: 72),
+                    ListTile(
+                      leading: const Icon(Icons.logout_rounded),
+                      title: const Text('退出登录'),
+                      subtitle: const Text('清除本机保存的登录 Cookie'),
+                      onTap: () => confirmLogoutDialog(context, ref),
+                    ),
+                  ],
+                ),
                 AuthExpired() => ListTile(
-                    leading: const Icon(Icons.lock_clock_outlined),
-                    title: const Text('登录已过期'),
-                    subtitle: const Text('请重新扫码登录以继续访问账号内容'),
-                    trailing: FilledButton.tonal(
-                      onPressed: () => context.push('/login'),
-                      child: const Text('重新登录'),
-                    ),
+                  leading: const Icon(Icons.lock_clock_outlined),
+                  title: const Text('登录已过期'),
+                  subtitle: const Text('请重新扫码登录以继续访问账号内容'),
+                  trailing: FilledButton.tonal(
+                    onPressed: () => context.push('/login'),
+                    child: const Text('重新登录'),
                   ),
+                ),
                 AuthUnknown() || AuthLoggedOut() => ListTile(
-                    leading: const Icon(Icons.account_circle_outlined),
-                    title: const Text('未登录'),
-                    subtitle: const Text('登录后可访问收藏夹、稍后再看与历史记录'),
-                    trailing: FilledButton.tonal(
-                      onPressed: () => context.push('/login'),
-                      child: const Text('扫码登录'),
-                    ),
+                  leading: const Icon(Icons.account_circle_outlined),
+                  title: const Text('未登录'),
+                  subtitle: const Text('登录后可访问收藏夹、稍后再看与历史记录'),
+                  trailing: FilledButton.tonal(
+                    onPressed: () => context.push('/login'),
+                    child: const Text('扫码登录'),
                   ),
+                ),
               },
             ),
           ),
@@ -200,10 +203,7 @@ class SettingsPage extends ConsumerWidget {
                           value: ThemeMode.light,
                           label: Text('浅色'),
                         ),
-                        ButtonSegment(
-                          value: ThemeMode.dark,
-                          label: Text('深色'),
-                        ),
+                        ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
                       ],
                       selected: {themeMode},
                       onSelectionChanged: (selection) {
@@ -233,7 +233,7 @@ class SettingsPage extends ConsumerWidget {
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('版本'),
                   trailing: Text(
-                    '${AppConstants.appVersion} · 阶段 2',
+                    '${AppConstants.appVersion} · 阶段 3',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

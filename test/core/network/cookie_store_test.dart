@@ -6,54 +6,50 @@ void main() {
   group('CookieStore', () {
     test('按域名作用域匹配请求地址', () async {
       final store = CookieStore(MemoryKeyValueStore());
-      await store.updateFromSetCookieHeaders(
-        [
-          'SESSDATA=abc%2Cdef; Domain=.bilibili.com; Path=/; HttpOnly',
-          'sid=passport-sid; Domain=passport.bilibili.com; Path=/',
-          'host_only=1',
-        ],
-        requestUri: Uri.parse('https://api.bilibili.com/x/test'),
-      );
+      await store.updateFromSetCookieHeaders([
+        'SESSDATA=abc%2Cdef; Domain=.bilibili.com; Path=/; HttpOnly',
+        'sid=passport-sid; Domain=passport.bilibili.com; Path=/',
+        'host_only=1',
+      ], requestUri: Uri.parse('https://api.bilibili.com/x/test'));
 
-      final apiHeader =
-          store.cookieHeaderFor(Uri.parse('https://api.bilibili.com/x/a'));
+      final apiHeader = store.cookieHeaderFor(
+        Uri.parse('https://api.bilibili.com/x/a'),
+      );
       expect(apiHeader, contains('SESSDATA=abc%2Cdef'));
       expect(apiHeader, contains('host_only=1'));
       expect(apiHeader, isNot(contains('sid=')));
 
-      final passportHeader = store
-          .cookieHeaderFor(Uri.parse('https://passport.bilibili.com/x/poll'));
+      final passportHeader = store.cookieHeaderFor(
+        Uri.parse('https://passport.bilibili.com/x/poll'),
+      );
       expect(passportHeader, contains('SESSDATA=abc%2Cdef'));
       expect(passportHeader, contains('sid=passport-sid'));
       expect(passportHeader, isNot(contains('host_only=')));
 
-      final otherHost = store.cookieHeaderFor(Uri.parse('https://example.com/'));
+      final otherHost = store.cookieHeaderFor(
+        Uri.parse('https://example.com/'),
+      );
       expect(otherHost, isEmpty);
     });
 
     test('Max-Age=0 与过期时间会删除 Cookie', () async {
       final store = CookieStore(MemoryKeyValueStore());
       final uri = Uri.parse('https://api.bilibili.com/x/test');
-      await store.updateFromSetCookieHeaders(
-        ['SESSDATA=abc; Domain=.bilibili.com; Path=/'],
-        requestUri: uri,
-      );
+      await store.updateFromSetCookieHeaders([
+        'SESSDATA=abc; Domain=.bilibili.com; Path=/',
+      ], requestUri: uri);
       expect(store.hasSessionCookie, isTrue);
 
-      await store.updateFromSetCookieHeaders(
-        ['SESSDATA=; Domain=.bilibili.com; Path=/; Max-Age=0'],
-        requestUri: uri,
-      );
+      await store.updateFromSetCookieHeaders([
+        'SESSDATA=; Domain=.bilibili.com; Path=/; Max-Age=0',
+      ], requestUri: uri);
       expect(store.hasSessionCookie, isFalse);
       expect(store.cookieHeaderFor(uri), isEmpty);
 
-      await store.updateFromSetCookieHeaders(
-        [
-          'SESSDATA=expired; Domain=.bilibili.com; Path=/; '
-              'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
-        ],
-        requestUri: uri,
-      );
+      await store.updateFromSetCookieHeaders([
+        'SESSDATA=expired; Domain=.bilibili.com; Path=/; '
+            'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+      ], requestUri: uri);
       expect(store.hasSessionCookie, isFalse);
     });
 
@@ -66,8 +62,9 @@ void main() {
       final second = CookieStore(secureStore);
       await second.ensureLoaded();
       expect(second.hasSessionCookie, isTrue);
-      final header =
-          second.cookieHeaderFor(Uri.parse('https://api.bilibili.com/x'));
+      final header = second.cookieHeaderFor(
+        Uri.parse('https://api.bilibili.com/x'),
+      );
       expect(header, contains('SESSDATA=persisted'));
       expect(header, contains('bili_jct=csrf'));
 

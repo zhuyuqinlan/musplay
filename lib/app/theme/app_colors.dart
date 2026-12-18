@@ -18,6 +18,8 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.qrQuietZone,
     required this.gradientStart,
     required this.gradientEnd,
+    required this.coverScrim,
+    required this.progressBuffered,
   });
 
   /// 浅色主题：强调色在白底上保持可读。
@@ -34,6 +36,8 @@ class AppColors extends ThemeExtension<AppColors> {
     qrQuietZone: Color(0xFFFFFFFF),
     gradientStart: Color(0xFF6E56CF),
     gradientEnd: Color(0xFF3B6FD6),
+    coverScrim: Color(0x73000000),
+    progressBuffered: Color(0x1F6E56CF),
   );
 
   /// 深色主题：紫罗兰提亮以抵消暗背景，表面层级略偏冷紫。
@@ -50,6 +54,8 @@ class AppColors extends ThemeExtension<AppColors> {
     qrQuietZone: Color(0xFFFFFFFF),
     gradientStart: Color(0xFF7C63E0),
     gradientEnd: Color(0xFF4480E8),
+    coverScrim: Color(0x73000000),
+    progressBuffered: Color(0x33BBA8FF),
   );
 
   /// 品牌强调色（主按钮、选中态、进度条）。
@@ -83,6 +89,12 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color gradientStart;
   final Color gradientEnd;
 
+  /// 封面上叠加文字的黑色遮罩（45%），两种主题一致。
+  final Color coverScrim;
+
+  /// 进度条上「已缓冲」段的轨道色（强调色低透明度）。
+  final Color progressBuffered;
+
   /// 当前主题强调色的叠加层（选中底色、图标底色）。
   Color accentSoft() => accent.withValues(alpha: 0.12);
 
@@ -100,6 +112,8 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? qrQuietZone,
     Color? gradientStart,
     Color? gradientEnd,
+    Color? coverScrim,
+    Color? progressBuffered,
   }) {
     return AppColors(
       accent: accent ?? this.accent,
@@ -114,6 +128,8 @@ class AppColors extends ThemeExtension<AppColors> {
       qrQuietZone: qrQuietZone ?? this.qrQuietZone,
       gradientStart: gradientStart ?? this.gradientStart,
       gradientEnd: gradientEnd ?? this.gradientEnd,
+      coverScrim: coverScrim ?? this.coverScrim,
+      progressBuffered: progressBuffered ?? this.progressBuffered,
     );
   }
 
@@ -137,6 +153,12 @@ class AppColors extends ThemeExtension<AppColors> {
       qrQuietZone: Color.lerp(qrQuietZone, other.qrQuietZone, t)!,
       gradientStart: Color.lerp(gradientStart, other.gradientStart, t)!,
       gradientEnd: Color.lerp(gradientEnd, other.gradientEnd, t)!,
+      coverScrim: Color.lerp(coverScrim, other.coverScrim, t)!,
+      progressBuffered: Color.lerp(
+        progressBuffered,
+        other.progressBuffered,
+        t,
+      )!,
     );
   }
 }

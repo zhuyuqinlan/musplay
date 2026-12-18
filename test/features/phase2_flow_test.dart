@@ -10,6 +10,10 @@ import 'package:musplay/core/network/bilibili_api_client.dart';
 import 'package:musplay/core/network/network_providers.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
+import 'package:musplay/features/player/application/player_providers.dart';
+
+import '../helpers/test_playback.dart';
+
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,13 +33,13 @@ ResponseBody _json(Map<String, dynamic> body) {
 }
 
 Map<String, dynamic> _navData() => {
-      'code': -101,
-      'message': '账号未登录',
-      'data': {
-        'isLogin': false,
-        'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
-      },
-    };
+  'code': -101,
+  'message': '账号未登录',
+  'data': {
+    'isLogin': false,
+    'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+  },
+};
 
 class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this.handler);
@@ -64,6 +68,11 @@ Future<Widget> _buildApp(_FakeAdapter adapter) async {
     overrides: [
       sharedPreferencesProvider.overrideWithValue(preferences),
       secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+      playbackCoordinatorProvider.overrideWith((ref) {
+        final coordinator = createTestPlaybackCoordinator();
+        ref.onDispose(coordinator.dispose);
+        return coordinator;
+      }),
       dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
     ],
     child: const MusplayApp(),
@@ -203,7 +212,8 @@ void main() {
         return _json({
           'code': 0,
           'data': {
-            'url': 'https://account.bilibili.com/h5-app/passport/login/scan'
+            'url':
+                'https://account.bilibili.com/h5-app/passport/login/scan'
                 '?navhide=1&qrcode_key=test-key',
             'qrcode_key': 'test-key',
           },

@@ -16,13 +16,7 @@ class QrCodeInfo {
 }
 
 /// 扫码轮询状态。
-enum QrPollStatus {
-  success,
-  expired,
-  scannedNotConfirmed,
-  notScanned,
-  unknown,
-}
+enum QrPollStatus { success, expired, scannedNotConfirmed, notScanned, unknown }
 
 /// 扫码轮询结果。
 class QrLoginPollResult {

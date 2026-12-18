@@ -77,6 +77,41 @@
 - 未登录 + `buvid3` 时搜索是否可用。
 - 视频 Hi-Res 无损 / 杜比音轨的实际权限与返回结构。
 
-## 阶段 3：播放器（未开始）
+## 阶段 3：播放器（已完成）
 
-计划内容：跨平台音频引擎选型（Android `just_audio` + `audio_service` / 桌面 `media_kit` 评估）、统一播放接口、播放队列、进度 / 音量 / 倍速 / 循环 / 随机、后台播放与系统媒体控制、错误重试与断点恢复。
+完成日期：2026-12-18
+
+### 已完成内容
+
+- 引擎选型与接入：
+  - `just_audio`（Android 使用 ExoPlayer）+ `just_audio_media_kit` / `media_kit` / libmpv（Linux、Windows 桌面后端）。
+  - `audio_service` 提供 Android 后台播放、通知栏、锁屏与耳机按键；`audio_service_mpris` 提供 Linux MPRIS 2.0；`audio_service_win` 提供 Windows SMTC；`audio_session` 配置音乐会话。
+  - `JustAudioEngine` 实现统一 `AudioEngine` 接口，订阅播放事件、位置、时长、缓冲、音量、倍速与错误流。
+- 播放协调器（纯 Dart，可单测）：
+  - 队列管理：`playItem`、`playQueue`、`addToQueue`（去重 / playNext）、`removeAt`、`clearQueue`、`playAt`、`next`、`previous`。
+  - 播放控制：播放 / 暂停 / 停止 / 进度拖动 / 音量 / 倍速 / 循环（off / all / one）/ 随机。
+  - 队列项只保存视频引用与音质偏好，播放时解析音频流；候选地址逐个尝试 → 强制刷新 playurl 重试 → 连续失败自动跳过（最多 3 次）→ 错误态提示。
+  - 运行时错误自动刷新音频流并从原位置恢复（最多 1 次）；加载代数防止自动切歌竞态。
+  - 断点恢复：`SharedPreferencesPlaybackPositionStore` 记录每首曲目进度，重新加载时从断点继续。
+- 系统媒体控制：`MusplayAudioHandler` 将协调器状态映射为 `mediaItem` / `queue` / `playbackState`，转发系统回调。
+- Android 配置：Manifest 添加 `INTERNET`、`WAKE_LOCK`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK` 权限、`AudioService` 服务与 `MediaButtonReceiver`；`MainActivity` 继承 `AudioServiceActivity`。
+- 入口初始化：`main()` 中初始化 `JustAudioMediaKit`、`audio_session`、`ProviderContainer` 与 `AudioService.init`；桌面引擎初始化失败时通过 `engineInitErrorProvider` 提示而不崩溃。
+- 视频详情页：音频流单选（RadioGroup）、推荐标记、`立即播放` 与 `加入队列` 按钮、刷新与加载状态。
+- 播放器 UI：由 designer 更新 `docs/design.md` 第 8 章与设计 tokens，实现播放栏（桌面底部 / 移动端紧凑条）、全屏播放页、队列面板与播放控件（进度、缓冲、音量、倍速、循环、随机、错误重试）。
+- 文档：更新 `README.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
+
+### 验证记录
+
+| 命令 | 结果 |
+| --- | --- |
+| `flutter analyze` | `No issues found!` |
+| `flutter test` | 51 个测试全部通过：播放协调器 13 项（候选地址 / 刷新重试 / 运行时错误恢复 / 队列与循环随机 / 音量倍速 / 断点恢复 / 引擎初始化失败）、AudioHandler 映射 1 项、视频详情播放操作 1 项、播放器 UI 3 项（桌面播放栏 / 全屏页 / 队列面板、移动端紧凑条、错误重试），以及阶段 1/2 原有测试 |
+| `flutter build linux --debug` | 成功：`build/linux/x64/debug/bundle/musplay`（已安装 `libsecret-devel`，使用系统真实头文件） |
+| `flutter build apk --debug` | 成功：`build/app/outputs/flutter-apk/app-debug.apk`（含 audio_service 权限、Service、Receiver 与 `AudioServiceActivity`；使用 `FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com` 覆盖 TUNA 镜像缺失的引擎产物） |
+
+### 待实测确认（真实设备 / 桌面环境）
+
+- Linux：需安装 `mpv-libs`（libmpv）；验证 MPRIS 在 KDE Plasma（Wayland）与 X11 下的播放 / 暂停 / 切歌 / 进度表现；`audio_service_mpris` 已知不支持相对 Seek、Volume、Shuffle。
+- Windows：在 Windows 主机验证构建、`media_kit_libs_windows_audio` 下载 libmpv、`audio_service_win` 的 SMTC 行为。
+- Android 真机：后台播放保活、通知栏 / 锁屏控制、耳机按键、来电中断与音频焦点恢复。
+- 真实网络环境下的音频流播放、候选地址切换、120 分钟地址过期后的 seek 恢复、Hi-Res / 杜比音轨权限。

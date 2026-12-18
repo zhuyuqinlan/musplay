@@ -6,7 +6,8 @@ import '../../../data/models/auth_state.dart';
 /// 全局登录状态控制器。
 class AuthController extends AsyncNotifier<AuthState> {
   @override
-  Future<AuthState> build() => ref.watch(authRepositoryProvider).restoreSession();
+  Future<AuthState> build() =>
+      ref.watch(authRepositoryProvider).restoreSession();
 
   /// 重新校验本地登录态（登录成功后调用）。
   Future<void> refresh() async {
@@ -28,5 +29,6 @@ class AuthController extends AsyncNotifier<AuthState> {
   }
 }
 
-final authControllerProvider =
-    AsyncNotifierProvider<AuthController, AuthState>(AuthController.new);
+final authControllerProvider = AsyncNotifierProvider<AuthController, AuthState>(
+  AuthController.new,
+);

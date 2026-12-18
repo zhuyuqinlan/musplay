@@ -33,10 +33,18 @@ void main() {
       final result = PlayUrlResult.fromPlayUrlData(data);
 
       expect(result.durationSeconds, 245);
-      expect(result.audioStreams.map((e) => e.id).toList(),
-          [30251, 30250, 30280, 30232, 30232, 30216]);
-      expect(result.audioStreams[3].baseUrl,
-          'https://upos.example/132-high.m4s');
+      expect(result.audioStreams.map((e) => e.id).toList(), [
+        30251,
+        30250,
+        30280,
+        30232,
+        30232,
+        30216,
+      ]);
+      expect(
+        result.audioStreams[3].baseUrl,
+        'https://upos.example/132-high.m4s',
+      );
       expect(result.bestAudio?.qualityLabel, 'Hi-Res 无损');
       expect(result.bestAudio?.isLossless, isTrue);
       expect(result.audioStreams[2].qualityLabel, '192K');
@@ -45,10 +53,10 @@ void main() {
         'https://upos.example/192-backup.m4s',
       ]);
       // http:// 会升级为 https://，// 会补全协议
-      expect(result.audioStreams.last.baseUrl,
-          'https://upos.example/64.m4s');
-      expect(result.audioStreams.last.backupUrls,
-          ['https://upos.example/64-backup.m4s']);
+      expect(result.audioStreams.last.baseUrl, 'https://upos.example/64.m4s');
+      expect(result.audioStreams.last.backupUrls, [
+        'https://upos.example/64-backup.m4s',
+      ]);
       expect(result.bestAudio?.headers['Referer'], 'https://www.bilibili.com/');
       expect(result.bestAudio?.headers['User-Agent'], isNotEmpty);
       expect(result.expiresAt.isAfter(DateTime.now()), isTrue);
@@ -56,12 +64,7 @@ void main() {
 
     test('接口没有音频流时返回空列表', () {
       final result = PlayUrlResult.fromPlayUrlData({
-        'dash': {
-          'duration': 10,
-          'audio': null,
-          'dolby': null,
-          'flac': null,
-        },
+        'dash': {'duration': 10, 'audio': null, 'dolby': null, 'flac': null},
       });
       expect(result.audioStreams, isEmpty);
       expect(result.bestAudio, isNull);

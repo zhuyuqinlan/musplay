@@ -1,0 +1,420 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:musplay/data/models/audio_stream.dart';
+import 'package:musplay/features/player/application/playback_coordinator.dart';
+import 'package:musplay/features/player/domain/audio_engine.dart';
+import 'package:musplay/features/player/domain/playback_item.dart';
+import 'package:musplay/features/player/domain/playback_position_store.dart';
+import 'package:musplay/features/player/domain/player_state.dart';
+
+import '../../helpers/fake_audio_engine.dart';
+
+AudioStream _stream({
+  String baseUrl = 'https://cdn.example/a.m4s',
+  List<String> backups = const [],
+  int id = 30280,
+  AudioSource source = AudioSource.dash,
+}) {
+  return AudioStream(
+    id: id,
+    qualityLabel: AudioStream.qualityLabelFor(id, source),
+    codecs: 'mp4a.40.2',
+    mimeType: 'audio/mp4',
+    bandwidth: 190000,
+    baseUrl: baseUrl,
+    backupUrls: backups,
+    source: source,
+    headers: const {
+      'Referer': 'https://www.bilibili.com/',
+      'User-Agent': 'test',
+    },
+  );
+}
+
+PlaybackItem _item(String id) {
+  return PlaybackItem(
+    id: id,
+    title: '歌曲 $id',
+    author: 'UP 主',
+    coverUrl: '',
+    bvid: 'BV$id',
+    aid: 1,
+    cid: 100,
+    duration: const Duration(seconds: 200),
+    preferredStreamId: 30280,
+  );
+}
+
+Future<void> _flush() async {
+  await Future<void>.delayed(Duration.zero);
+  await Future<void>.delayed(Duration.zero);
+}
+
+class _MemoryPositionStore implements PlaybackPositionStore {
+  final Map<String, Duration> values = {};
+
+  @override
+  Future<Duration?> load(String itemId) async => values[itemId];
+
+  @override
+  Future<void> save(String itemId, Duration position) async {
+    values[itemId] = position;
+  }
+
+  @override
+  Future<void> clear(String itemId) async {
+    values.remove(itemId);
+  }
+}
+
+void main() {
+  group('PlaybackCoordinator 加载与失败恢复', () {
+    test('按候选地址顺序尝试并在成功后播放', () async {
+      final engine = FakeAudioEngine(
+        failingUrls: {'https://cdn.example/bad.m4s'},
+      );
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        resolveStream: (item, {forceRefresh = false}) async => _stream(
+          baseUrl: 'https://cdn.example/bad.m4s',
+          backups: ['https://cdn.example/good.m4s'],
+        ),
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+
+      expect(engine.loadedUrls, [
+        'https://cdn.example/bad.m4s',
+        'https://cdn.example/good.m4s',
+      ]);
+      expect(
+        engine.loadedHeaders.first['Referer'],
+        'https://www.bilibili.com/',
+      );
+      expect(engine.playCalls, 1);
+      expect(coordinator.state.status, PlayerStatus.playing);
+      expect(coordinator.state.isPlaying, isTrue);
+      expect(coordinator.state.currentItem?.id, '1');
+    });
+
+    test('候选全部失败时强制刷新音频流并重试一次', () async {
+      final engine = FakeAudioEngine(
+        failingUrls: {'https://cdn.example/expired.m4s'},
+      );
+      var refreshCalls = 0;
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        resolveStream: (item, {forceRefresh = false}) async {
+          if (forceRefresh) {
+            refreshCalls++;
+            return _stream(baseUrl: 'https://cdn.example/fresh.m4s');
+          }
+          return _stream(baseUrl: 'https://cdn.example/expired.m4s');
+        },
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+
+      expect(refreshCalls, 1);
+      expect(engine.loadedUrls, [
+        'https://cdn.example/expired.m4s',
+        'https://cdn.example/fresh.m4s',
+      ]);
+      expect(coordinator.state.status, PlayerStatus.playing);
+    });
+
+    test('刷新后仍失败时进入错误状态', () async {
+      final engine = FakeAudioEngine(
+        failingUrls: {'https://cdn.example/bad.m4s'},
+      );
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        resolveStream: (item, {forceRefresh = false}) async =>
+            _stream(baseUrl: 'https://cdn.example/bad.m4s'),
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+
+      expect(coordinator.state.status, PlayerStatus.error);
+      expect(coordinator.state.errorMessage, isNotEmpty);
+      expect(engine.playCalls, 0);
+    });
+
+    test('播放中运行时错误会刷新地址并从原位置恢复', () async {
+      final engine = FakeAudioEngine();
+      final resolverCalls = <bool>[];
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        resolveStream: (item, {forceRefresh = false}) async {
+          resolverCalls.add(forceRefresh);
+          return _stream(
+            baseUrl: forceRefresh
+                ? 'https://cdn.example/refreshed.m4s'
+                : 'https://cdn.example/original.m4s',
+          );
+        },
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.ready,
+          playing: true,
+          position: Duration(seconds: 42),
+          duration: Duration(seconds: 200),
+        ),
+      );
+      await _flush();
+      expect(coordinator.state.position, const Duration(seconds: 42));
+
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.error,
+          playing: false,
+          position: Duration(seconds: 42),
+          errorMessage: '403',
+        ),
+      );
+      await _flush();
+      await _flush();
+
+      expect(resolverCalls, [false, true]);
+      expect(engine.loadedUrls.last, 'https://cdn.example/refreshed.m4s');
+      expect(engine.seeks.last, const Duration(seconds: 42));
+      expect(coordinator.state.status, PlayerStatus.playing);
+    });
+
+    test('桌面引擎初始化失败时直接给出错误提示', () async {
+      final engine = FakeAudioEngine();
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        resolveStream: (item, {forceRefresh = false}) async => _stream(),
+        engineInitError: '桌面播放引擎初始化失败',
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+
+      expect(coordinator.state.status, PlayerStatus.error);
+      expect(coordinator.state.errorMessage, '桌面播放引擎初始化失败');
+      expect(engine.loadedUrls, isEmpty);
+    });
+  });
+
+  group('PlaybackCoordinator 队列与模式', () {
+    late FakeAudioEngine engine;
+    late PlaybackCoordinator coordinator;
+
+    setUp(() {
+      engine = FakeAudioEngine();
+      coordinator = PlaybackCoordinator(
+        engine: engine,
+        resolveStream: (item, {forceRefresh = false}) async =>
+            _stream(baseUrl: 'https://cdn.example/${item.id}.m4s'),
+        random: Random(7),
+      );
+    });
+
+    tearDown(() async {
+      await coordinator.dispose();
+    });
+
+    test('上一首、下一首与自动续播', () async {
+      await coordinator.playQueue([_item('1'), _item('2'), _item('3')]);
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+      expect(coordinator.state.queue, hasLength(3));
+
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 1);
+      expect(coordinator.state.currentItem?.id, '2');
+
+      await coordinator.previous();
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+
+      // 模拟播放完成，自动进入下一首
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.completed,
+          playing: false,
+          duration: Duration(seconds: 200),
+        ),
+      );
+      await _flush();
+      await _flush();
+      expect(coordinator.state.currentIndex, 1);
+      expect(coordinator.state.status, PlayerStatus.playing);
+    });
+
+    test('repeat one 自动重播当前曲目，repeat off 末尾停止', () async {
+      await coordinator.playQueue([_item('1'), _item('2')]);
+      await _flush();
+
+      coordinator.setRepeatMode(PlaybackRepeatMode.one);
+      final playsBefore = engine.playCalls;
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.completed,
+          playing: false,
+          duration: Duration(seconds: 200),
+        ),
+      );
+      await _flush();
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+      expect(engine.seeks.last, Duration.zero);
+      expect(engine.playCalls, playsBefore + 1);
+
+      coordinator.setRepeatMode(PlaybackRepeatMode.off);
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 1);
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.completed,
+          playing: false,
+          duration: Duration(seconds: 200),
+        ),
+      );
+      await _flush();
+      await _flush();
+      expect(coordinator.state.status, PlayerStatus.completed);
+      expect(coordinator.state.currentIndex, 1);
+    });
+
+    test('repeat all 在末尾回到第一首', () async {
+      await coordinator.playQueue([_item('1'), _item('2')]);
+      await _flush();
+      coordinator.setRepeatMode(PlaybackRepeatMode.all);
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 1);
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+    });
+
+    test('随机播放保持当前曲目且遍历整个队列', () async {
+      final items = [for (var i = 0; i < 6; i++) _item('$i')];
+      await coordinator.playQueue(items, startIndex: 2);
+      await _flush();
+      coordinator.setShuffle(true);
+      expect(coordinator.state.shuffle, isTrue);
+      expect(coordinator.state.currentIndex, 2);
+
+      final visited = <int>{coordinator.state.currentIndex};
+      for (var i = 0; i < 5; i++) {
+        await coordinator.next();
+        await _flush();
+        visited.add(coordinator.state.currentIndex);
+      }
+      expect(visited, hasLength(6));
+
+      coordinator.setShuffle(false);
+      expect(coordinator.state.shuffle, isFalse);
+      expect(coordinator.state.currentIndex, isNotNull);
+    });
+
+    test('加入队列去重、playNext 插入与移除当前项', () async {
+      await coordinator.playQueue([_item('1'), _item('3')]);
+      await _flush();
+
+      expect(await coordinator.addToQueue(_item('2')), isTrue);
+      expect(await coordinator.addToQueue(_item('2')), isFalse);
+      expect(coordinator.state.queue.map((e) => e.id).toList(), [
+        '1',
+        '3',
+        '2',
+      ]);
+
+      expect(await coordinator.addToQueue(_item('4'), playNext: true), isTrue);
+      expect(coordinator.state.queue.map((e) => e.id).toList(), [
+        '1',
+        '4',
+        '3',
+        '2',
+      ]);
+
+      await coordinator.removeAt(0);
+      await _flush();
+      expect(coordinator.state.queue.map((e) => e.id).toList(), [
+        '4',
+        '3',
+        '2',
+      ]);
+      expect(coordinator.state.currentItem?.id, '4');
+
+      await coordinator.clearQueue();
+      expect(coordinator.state.queue, isEmpty);
+      expect(coordinator.state.currentItem, isNull);
+      expect(coordinator.state.status, PlayerStatus.idle);
+    });
+
+    test('播放列表为空时加入队列会直接开始播放', () async {
+      expect(await coordinator.addToQueue(_item('1')), isTrue);
+      await _flush();
+      expect(coordinator.state.currentItem?.id, '1');
+      expect(coordinator.state.status, PlayerStatus.playing);
+    });
+
+    test('音量、倍速与 seek 同步到引擎并反映到状态', () async {
+      await coordinator.playItem(_item('1'));
+      await _flush();
+
+      await coordinator.setVolume(0.4);
+      await coordinator.setSpeed(1.5);
+      await coordinator.seek(const Duration(seconds: 30));
+      await _flush();
+
+      expect(engine.volumes.last, 0.4);
+      expect(engine.speeds.last, 1.5);
+      expect(coordinator.state.volume, 0.4);
+      expect(coordinator.state.speed, 1.5);
+      expect(coordinator.state.position, const Duration(seconds: 30));
+
+      await coordinator.setVolume(2.0);
+      await coordinator.setSpeed(10.0);
+      expect(engine.volumes.last, 1.0);
+      expect(engine.speeds.last, 3.0);
+    });
+
+    test('暂停保存进度，重新加载时从断点继续', () async {
+      final store = _MemoryPositionStore();
+      final localEngine = FakeAudioEngine();
+      final local = PlaybackCoordinator(
+        engine: localEngine,
+        resolveStream: (item, {forceRefresh = false}) async => _stream(),
+        positionStore: store,
+      );
+      addTearDown(local.dispose);
+
+      await local.playItem(_item('1'));
+      await _flush();
+      await local.seek(const Duration(seconds: 55));
+      await local.pause();
+      await _flush();
+
+      expect(store.values['1'], const Duration(seconds: 55));
+
+      await local.playItem(_item('2'));
+      await _flush();
+      await local.playItem(_item('1'));
+      await _flush();
+
+      expect(localEngine.seeks.last, const Duration(seconds: 55));
+      expect(local.state.position, const Duration(seconds: 55));
+    });
+  });
+}

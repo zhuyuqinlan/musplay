@@ -10,7 +10,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 | --- | --- | --- |
 | 阶段 1 | 项目基础：工程初始化、依赖、目录结构、主题、响应式布局、导航 | 已完成 |
 | 阶段 2 | Bilibili API：网络层、扫码登录、用户信息、搜索、视频信息、音频流 | 已完成 |
-| 阶段 3 | 播放器：统一播放接口、队列、进度控制、后台播放、系统媒体控制 | 未开始 |
+| 阶段 3 | 播放器：统一播放接口、队列、进度控制、后台播放、系统媒体控制 | 已完成 |
 | 阶段 4 | 音乐管理：收藏夹、播放列表、历史记录、稍后再看、本地音乐、下载 | 未开始 |
 | 阶段 5 | 平台适配：Windows 系统托盘、Linux Wayland / MPRIS、Android 后台播放、Mini Player | 未开始 |
 | 阶段 6 | 打包与发布：Windows 安装包、Linux AppImage / DEB、Android APK | 未开始 |
@@ -41,12 +41,17 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [qr_flutter](https://pub.dev/packages/qr_flutter)（登录二维码渲染）
 - [crypto](https://pub.dev/packages/crypto)（WBI 签名 MD5）
 - [http_parser](https://pub.dev/packages/http_parser)（HTTP 解析相关）
+- [just_audio](https://pub.dev/packages/just_audio)（音频播放；Android 使用 ExoPlayer）
+- [just_audio_media_kit](https://pub.dev/packages/just_audio_media_kit) + [media_kit](https://pub.dev/packages/media_kit) / libmpv（Linux / Windows 桌面播放后端）
+- [audio_service](https://pub.dev/packages/audio_service)（后台播放与系统媒体控制）
+- [audio_service_mpris](https://pub.dev/packages/audio_service_mpris)（Linux MPRIS 2.0）
+- [audio_service_win](https://pub.dev/packages/audio_service_win)（Windows SMTC）
+- [audio_session](https://pub.dev/packages/audio_session)（音频会话与中断处理）
 
 后续阶段按需引入并在引入前审计许可证：
 
-- 音频引擎：`just_audio`（评估跨平台支持）、`media_kit` / libmpv（桌面端候选）
 - 本地数据：Hive 或 SQLite
-- 平台适配：系统托盘、窗口管理、媒体控制（MPRIS / Android MediaSession）等
+- 平台适配：系统托盘、窗口管理、全局媒体按键等
 
 依赖许可证审计记录见 [docs/licenses.md](docs/licenses.md)。
 
@@ -94,6 +99,8 @@ lib/
 仓库使用 [mise](https://mise.jdx.dev/) 管理 Flutter 与 Java 版本，配置见 `mise.toml`。
 
 Linux 构建 `flutter_secure_storage` 需要系统开发包 `libsecret`（Fedora：`sudo dnf install libsecret-devel`，Debian/Ubuntu：`sudo apt install libsecret-1-dev`）；运行时需要可用的密钥环（KDE KWallet / GNOME Keyring）。密钥环不可用时应用会降级为内存 Cookie，不会崩溃。
+
+Linux 播放引擎 `media_kit` 运行时需要系统 `libmpv`（Fedora：`sudo dnf install mpv-libs`，Debian/Ubuntu：`sudo apt install libmpv2`）；`media_kit_libs_linux` 不打包 libmpv，打包阶段（阶段 6）会随 AppImage / DEB 一并处理。系统媒体控制通过 MPRIS 2.0（D-Bus）提供，不依赖 X11。
 
 ```bash
 flutter pub get

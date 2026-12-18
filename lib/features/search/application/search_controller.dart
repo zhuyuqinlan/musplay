@@ -92,5 +92,5 @@ class SearchController extends Notifier<SearchState> {
 
 final searchControllerProvider =
     NotifierProvider.autoDispose<SearchController, SearchState>(
-  SearchController.new,
-);
+      SearchController.new,
+    );

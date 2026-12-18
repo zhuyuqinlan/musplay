@@ -111,27 +111,48 @@ features/<feature>/
 - `SearchController`：搜索、分页加载与错误处理，不依赖登录态。
 - `videoDetailProvider`：按路由标识与分 P 获取视频详情及音频流。
 
-## 音频引擎方案（阶段 3 确定）
+## 播放器架构（阶段 3 已实现）
 
-候选方案：
+### 引擎选型
 
-| 平台 | 候选 | 说明 |
+| 平台 | 播放后端 | 系统媒体控制 |
 | --- | --- | --- |
-| Android | `just_audio` + `audio_service` / `media_kit` | 需支持后台播放、MediaSession、音频焦点与中断恢复 |
-| Linux | `media_kit`（libmpv） | 通过 libmpv 支持 FLAC / AAC 等格式与 HTTP 缓冲 |
-| Windows | `media_kit`（libmpv）或 `just_audio_windows` | 需验证打包体积、许可证与流式播放稳定性 |
+| Android | `just_audio`（ExoPlayer） | `audio_service`（MediaSessionService、通知栏、锁屏、耳机按键）+ `audio_session` |
+| Linux | `just_audio` + `just_audio_media_kit`（media_kit / libmpv） | `audio_service` + `audio_service_mpris`（D-Bus MPRIS 2.0，Wayland / X11 通用） |
+| Windows | `just_audio` + `just_audio_media_kit`（media_kit / libmpv） | `audio_service` + `audio_service_win`（WinRT SMTC） |
 
-统一接口草案（阶段 3 实现）：
+- 不使用 just_audio 的播放列表 / 引擎层 shuffle / gapless；每次只加载单个音频源，队列、循环、随机全部由 `PlaybackCoordinator` 控制，规避桌面后端差异。
+- 不使用 `StreamAudioSource`（media_kit 后端不支持）；使用 `AudioSource.uri` 并传入 `Referer` / `User-Agent`。
+- `main()` 中初始化顺序：`JustAudioMediaKit.ensureInitialized(linux: true, windows: true)` → `AudioSessionConfiguration.music()` → 创建协调器 → `AudioService.init(MusplayAudioHandler)`；桌面引擎初始化失败时记录错误并通过 `engineInitErrorProvider` 传入协调器，界面显示可读错误而不崩溃。
+- 全部组件运行在主 isolate（audio_service 0.18 默认行为，`audio_service_mpris` 纯 Dart D-Bus 实现要求主 isolate）。
 
-- `AudioPlayerEngine`：`load(stream, headers)`、`play`、`pause`、`seek`、`setVolume`、`setSpeed`、`dispose`，以及位置 / 时长 / 缓冲 / 播放状态流。
-- `PlaybackController`：维护播放队列、循环 / 随机模式、错误重试与断点恢复。
-- Bilibili 音频流请求需要正确的 `Referer` / `User-Agent`，统一由网络层或引擎注入。
+### 分层
+
+- `features/player/domain/audio_engine.dart`：统一引擎接口 `AudioEngine`（`load(url, headers)`、`play`、`pause`、`seek`、`setVolume`、`setSpeed`、`stop`、`dispose` + `state` / `stateStream`）与 `AudioEngineState`。
+- `features/player/infrastructure/just_audio_engine.dart`：`JustAudioEngine` 基于 just_audio，订阅 `playbackEventStream`、`positionStream`、`durationStream`、`bufferedPositionStream`、`volumeStream`、`speedStream`、`errorStream`，映射为统一状态；错误同时通过状态流与 `load` 异常暴露。
+- `features/player/domain/playback_item.dart`：队列项只保存视频引用（`bvid` / `aid` / `cid`、标题、UP 主、封面、时长）与音质偏好，不保存会过期的 URL。
+- `features/player/application/playback_coordinator.dart`：纯 Dart 播放协调器（可单测），持有队列、当前曲目、循环 / 随机模式、音量 / 倍速与错误状态：
+  - 队列操作：`playItem`、`playQueue`、`addToQueue`（去重 / playNext）、`removeAt`、`clearQueue`、`playAt`、`next`、`previous`。
+  - 播放控制：`togglePlayPause`、`play`、`pause`、`stop`、`seek`、`setVolume`、`setSpeed`、`setRepeatMode`、`setShuffle`、`retry`。
+  - 失败处理顺序：解析音频流（优先用户选择音质，否则最高可用）→ 逐个尝试候选地址（主地址 + backupUrl）→ 强制刷新 playurl 后再试一轮 → 连续失败自动跳过下一首（最多 3 次）→ 错误态提示。
+  - 运行时错误（如长时间播放后地址过期 / 403）：强制刷新音频流，从原位置重新加载；只自动重试 1 次。
+  - 加载使用递增代数计数丢弃过期加载 / 完成 / 错误事件，避免自动切歌竞态。
+  - 断点恢复：`PlaybackPositionStore`（`SharedPreferencesPlaybackPositionStore`）记录每首曲目进度；暂停 / 切换时保存，重新加载时在 5 秒以上且距结尾 5 秒以上时从断点继续。
+- `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。
+- `features/player/application/player_providers.dart`：`playbackCoordinatorProvider`、`playerStateProvider`（StreamProvider 快照桥接，Riverpod 不保存第二份播放状态）、`resolvePlaybackStream`。
+- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条）、全屏播放页、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。
+
+### 测试策略
+
+- `FakeAudioEngine` 模拟加载失败、候选地址失败、运行时错误、播放完成等事件，覆盖队列顺序、循环 / 随机、失败恢复、断点恢复、音量 / 倍速。
+- `MusplayAudioHandler` 测试验证媒体信息、队列、播放状态与系统回调映射。
+- 平台插件（真实音频输出、MPRIS、SMTC、Android 前台服务）需在对应平台真机 / 桌面环境验证。
 
 ## 存储方案
 
 | 数据 | 方案 | 阶段 |
 | --- | --- | --- |
-| 主题等轻量设置 | `shared_preferences` | 阶段 1（已实现） |
+| 主题等轻量设置、播放进度记忆 | `shared_preferences` | 阶段 1 / 阶段 3（已实现） |
 | 播放列表、历史、歌曲缓存 | Hive 或 SQLite（引入前评估跨平台支持与许可证） | 阶段 4 |
 | Bilibili 登录 Cookie | `flutter_secure_storage` | 阶段 2 |
 

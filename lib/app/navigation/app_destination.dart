@@ -90,6 +90,7 @@ enum AppDestination {
   /// 是否显示在移动端底部导航栏中，其余模块可从首页入口进入。
   final bool primary;
 
-  static List<AppDestination> get primaryDestinations =>
-      values.where((destination) => destination.primary).toList(growable: false);
+  static List<AppDestination> get primaryDestinations => values
+      .where((destination) => destination.primary)
+      .toList(growable: false);
 }

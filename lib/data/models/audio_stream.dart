@@ -76,7 +76,9 @@ class AudioStream {
       codecs: asString(json['codecs']),
       mimeType: asString(json['mimeType'] ?? json['mime_type']),
       bandwidth: asInt(json['bandwidth']),
-      baseUrl: normalizeBilibiliUrl(asString(json['baseUrl'] ?? json['base_url'])),
+      baseUrl: normalizeBilibiliUrl(
+        asString(json['baseUrl'] ?? json['base_url']),
+      ),
       backupUrls: List.unmodifiable(backups),
       source: source,
       headers: Map.unmodifiable(BilibiliConstants.streamHeaders),
@@ -98,7 +100,8 @@ class PlayUrlResult {
   /// 播放地址预计过期时间（接口地址有效期约 120 分钟，这里预留 10 分钟余量）。
   final DateTime expiresAt;
 
-  AudioStream? get bestAudio => audioStreams.isEmpty ? null : audioStreams.first;
+  AudioStream? get bestAudio =>
+      audioStreams.isEmpty ? null : audioStreams.first;
 
   bool get isExpired => !expiresAt.isAfter(DateTime.now());
 
@@ -140,15 +143,19 @@ class PlayUrlResult {
     }
 
     streams.sort((a, b) {
-      final priority = AudioStream.priorityOf(b.id, b.source)
-          .compareTo(AudioStream.priorityOf(a.id, a.source));
+      final priority = AudioStream.priorityOf(
+        b.id,
+        b.source,
+      ).compareTo(AudioStream.priorityOf(a.id, a.source));
       if (priority != 0) return priority;
       return b.bandwidth.compareTo(a.bandwidth);
     });
 
     final baseTime = now ?? DateTime.now();
     return PlayUrlResult(
-      durationSeconds: dash is Map ? asInt(dash['duration']) : asInt(data['timelength']) ~/ 1000,
+      durationSeconds: dash is Map
+          ? asInt(dash['duration'])
+          : asInt(data['timelength']) ~/ 1000,
       audioStreams: List.unmodifiable(streams),
       expiresAt: baseTime.add(const Duration(minutes: 110)),
     );

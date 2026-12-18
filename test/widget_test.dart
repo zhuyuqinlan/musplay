@@ -5,6 +5,10 @@ import 'package:musplay/app/app.dart';
 import 'package:musplay/core/network/network_providers.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
+import 'package:musplay/features/player/application/player_providers.dart';
+
+import 'helpers/test_playback.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<Widget> _buildApp({Map<String, Object> initial = const {}}) async {
@@ -14,6 +18,11 @@ Future<Widget> _buildApp({Map<String, Object> initial = const {}}) async {
     overrides: [
       sharedPreferencesProvider.overrideWithValue(preferences),
       secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+      playbackCoordinatorProvider.overrideWith((ref) {
+        final coordinator = createTestPlaybackCoordinator();
+        ref.onDispose(coordinator.dispose);
+        return coordinator;
+      }),
     ],
     child: const MusplayApp(),
   );

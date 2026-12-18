@@ -25,7 +25,6 @@ Future<void> confirmLogoutDialog(BuildContext context, WidgetRef ref) async {
   if (confirmed != true || !context.mounted) return;
   await ref.read(authControllerProvider.notifier).logout();
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('已退出登录')),
-  );
+  ScaffoldMessenger.of(context)
+      .showSnackBar(const SnackBar(content: Text('已退出登录')));
 }

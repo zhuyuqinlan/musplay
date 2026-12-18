@@ -57,8 +57,10 @@ void main() {
       expect(result.numPages, 3);
       expect(result.hasMore, isTrue);
       expect(result.items.single.title, '周杰伦 晴天');
-      expect(result.items.single.coverUrl,
-          'https://i0.hdslb.com/bfs/archive/cover.jpg');
+      expect(
+        result.items.single.coverUrl,
+        'https://i0.hdslb.com/bfs/archive/cover.jpg',
+      );
       expect(result.items.single.durationSeconds, 242);
     });
 

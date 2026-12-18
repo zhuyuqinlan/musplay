@@ -44,9 +44,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       if (auth is! AuthLoggedIn || _closing) return;
       _closing = true;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已登录 · ${auth.user.uname}')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已登录 · ${auth.user.uname}')));
       }
       Future<void>.delayed(const Duration(milliseconds: 600), () {
         if (!mounted) return;
@@ -75,10 +74,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     icon: const Icon(Icons.arrow_back_rounded),
                   ),
                   const SizedBox(width: AppTokens.space1),
-                  Text(
-                    '登录',
-                    style: theme.textTheme.titleMedium,
-                  ),
+                  Text('登录', style: theme.textTheme.titleMedium),
                 ],
               ),
             ),
@@ -142,9 +138,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   switchOutCurve: AppTokens.curveExit,
                                   child: Text(
                                     state.message ?? '请使用 Bilibili 客户端扫码登录',
-                                    key: ValueKey(
-                                      state.message ?? state.stage,
-                                    ),
+                                    key: ValueKey(state.message ?? state.stage),
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: state.stage == QrLoginStage.error
@@ -170,7 +164,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   const SizedBox(height: AppTokens.space4),
                                   FilledButton.tonalIcon(
                                     onPressed: () => ref
-                                        .read(qrLoginControllerProvider.notifier)
+                                        .read(
+                                          qrLoginControllerProvider.notifier,
+                                        )
                                         .start(),
                                     icon: const Icon(Icons.refresh_rounded),
                                     label: const Text('刷新二维码'),

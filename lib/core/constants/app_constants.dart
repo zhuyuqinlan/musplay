@@ -3,7 +3,7 @@ class AppConstants {
   const AppConstants._();
 
   static const String appName = 'Musplay';
-  static const String appVersion = '0.2.0';
+  static const String appVersion = '0.3.0';
   static const String appDescription = '跨平台 Bilibili 音频播放器';
   static const String copyrightHolder = 'zhuyuqinlan';
   static const String copyrightYear = '2026';

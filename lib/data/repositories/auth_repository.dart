@@ -8,10 +8,7 @@ import '../services/auth_api.dart';
 
 /// 账号仓库：登录态恢复、二维码登录与退出。
 class AuthRepository {
-  AuthRepository({
-    required this.api,
-    required this.secureStore,
-  });
+  AuthRepository({required this.api, required this.secureStore});
 
   static const String _refreshTokenKey = 'bilibili.refresh_token';
 

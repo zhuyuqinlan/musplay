@@ -72,12 +72,14 @@ class VideoDetail {
     }
     final cid = asInt(data['cid']);
     if (pages.isEmpty && cid > 0) {
-      pages.add(VideoPage(
-        cid: cid,
-        page: 1,
-        part: asString(data['title']),
-        durationSeconds: asInt(data['duration']),
-      ));
+      pages.add(
+        VideoPage(
+          cid: cid,
+          page: 1,
+          part: asString(data['title']),
+          durationSeconds: asInt(data['duration']),
+        ),
+      );
     }
     return VideoDetail(
       bvid: asString(data['bvid']),

@@ -33,7 +33,10 @@ int parseDurationValue(dynamic value) {
   if (text.isEmpty) return 0;
   final direct = int.tryParse(text);
   if (direct != null) return direct;
-  final parts = text.split(':').map((part) => int.tryParse(part.trim()) ?? 0).toList();
+  final parts = text
+      .split(':')
+      .map((part) => int.tryParse(part.trim()) ?? 0)
+      .toList();
   if (parts.length == 2) return parts[0] * 60 + parts[1];
   if (parts.length == 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return 0;

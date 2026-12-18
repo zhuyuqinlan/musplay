@@ -23,15 +23,13 @@ class VideoDetailQuery {
 }
 
 /// 视频详情与可用音频流。
-final videoDetailProvider =
-    FutureProvider.autoDispose.family<VideoDetailBundle, VideoDetailQuery>(
-  (ref, query) async {
-    final reference = parseVideoRouteId(query.routeId);
-    if (reference == null) {
-      throw const BilibiliApiException('无法识别的视频编号');
-    }
-    return ref
-        .watch(videoRepositoryProvider)
-        .getVideoDetailBundle(reference, page: query.page);
-  },
-);
+final videoDetailProvider = FutureProvider.autoDispose
+    .family<VideoDetailBundle, VideoDetailQuery>((ref, query) async {
+      final reference = parseVideoRouteId(query.routeId);
+      if (reference == null) {
+        throw const BilibiliApiException('无法识别的视频编号');
+      }
+      return ref
+          .watch(videoRepositoryProvider)
+          .getVideoDetailBundle(reference, page: query.page);
+    });

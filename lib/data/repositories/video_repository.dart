@@ -7,10 +7,7 @@ import 'audio_stream_repository.dart';
 
 /// 视频仓库：搜索、详情与音频流组合。
 class VideoRepository {
-  VideoRepository({
-    required this.videoApi,
-    required this.audioStreams,
-  });
+  VideoRepository({required this.videoApi, required this.audioStreams});
 
   final VideoApi videoApi;
   final AudioStreamRepository audioStreams;

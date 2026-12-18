@@ -19,11 +19,7 @@ class AudioStreamRepository {
       final cached = _cache[key];
       if (cached != null && !cached.isExpired) return cached;
     }
-    final result = await api.fetchAudioStreams(
-      bvid: bvid,
-      aid: aid,
-      cid: cid,
-    );
+    final result = await api.fetchAudioStreams(bvid: bvid, aid: aid, cid: cid);
     _cache[key] = result;
     return result;
   }

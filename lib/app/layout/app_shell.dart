@@ -1,5 +1,5 @@
-import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_colors.dart';
@@ -10,6 +10,11 @@ import '../../core/utils/breakpoints.dart';
 import '../../data/models/auth_state.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/presentation/logout_confirm.dart';
+import '../../features/player/application/player_providers.dart';
+import '../../features/player/domain/player_state.dart';
+import '../../features/player/presentation/now_playing_page.dart';
+import '../../features/player/presentation/player_binding.dart';
+import '../../features/player/presentation/queue_panel.dart';
 import '../../features/player/presentation/widgets/player_bar.dart';
 import '../navigation/app_destination.dart';
 
@@ -32,19 +37,86 @@ class AppShell extends StatelessWidget {
   }
 }
 
-class _DesktopShell extends StatelessWidget {
+/// 桌面外壳：侧边栏 + (内容区 / 全屏播放页 / 队列面板) + 播放栏。
+///
+/// 全屏播放页与队列面板都以 Stack 覆盖层的形式叠在内容区之上，
+/// 播放栏始终可见可操作，关闭时视觉上「落回」播放栏。
+class _DesktopShell extends ConsumerStatefulWidget {
   const _DesktopShell({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
+  ConsumerState<_DesktopShell> createState() => _DesktopShellState();
+}
+
+class _DesktopShellState extends ConsumerState<_DesktopShell> {
+  bool _fullscreenOpen = false;
+  bool _queueOpen = false;
+
+  void _openFullscreen() => setState(() => _fullscreenOpen = true);
+
+  void _closeFullscreen() => setState(() => _fullscreenOpen = false);
+
+  void _toggleQueue() => setState(() => _queueOpen = !_queueOpen);
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+
+    // 监听播放状态：进入错误态时 SnackBar 提示；队列播放完毕回到空闲态时提示。
+    ref.listen(playerStateProvider, (previous, next) {
+      final prev = previous?.value;
+      final state = next.value;
+      if (state == null) return;
+      if (state.hasError && !(prev?.hasError ?? false)) {
+        _showSnackBar(state.errorMessage ?? '无法播放，请稍后重试');
+      } else if (state.status == PlayerStatus.completed &&
+          prev?.status != PlayerStatus.completed) {
+        _showSnackBar('队列已播放完毕');
+      }
+    });
+
+    // 覆盖层级（自下而上）：内容区 → 全屏播放页 → 点击遮罩 → 队列面板。
+    // 队列面板位于最上层，这样在全屏播放页内点「队列」也能看到。
+    final content = Stack(
+      children: [
+        widget.navigationShell,
+        if (_fullscreenOpen)
+          Positioned.fill(
+            child: NowPlayingView(
+              onClose: _closeFullscreen,
+              onOpenQueue: _toggleQueue,
+            ),
+          ),
+        if (_queueOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggleQueue,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        if (_queueOpen)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: AppTokens.queuePanelWidth,
+            child: _QueuePanelSurface(
+              onCleared: () {
+                setState(() => _queueOpen = false);
+                _showSnackBar('已清空队列');
+              },
+            ),
+          ),
+      ],
+    );
 
     return Scaffold(
       body: Row(
         children: [
-          _Sidebar(navigationShell: navigationShell),
+          _Sidebar(navigationShell: widget.navigationShell),
           VerticalDivider(
             width: 1,
             color: colorScheme.outlineVariant.withValues(alpha: 0.4),
@@ -52,13 +124,107 @@ class _DesktopShell extends StatelessWidget {
           Expanded(
             child: Column(
               children: [
-                Expanded(child: navigationShell),
-                const PlayerBar(),
+                Expanded(child: content),
+                _PlayerBarHost(
+                  onOpenFullscreen: _openFullscreen,
+                  onOpenQueue: _toggleQueue,
+                ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// 播放器相关的提示悬浮在播放栏上方，避免遮挡播放控制。
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          margin: const EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            AppTokens.playerBarHeight + 12,
+          ),
+        ),
+      );
+  }
+}
+
+/// 桌面右侧 360px 队列面板容器：从右缘滑入 200ms，左侧 1px 描边分隔，无阴影。
+class _QueuePanelSurface extends StatelessWidget {
+  const _QueuePanelSurface({required this.onCleared});
+
+  final VoidCallback onCleared;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return TweenAnimationBuilder<Offset>(
+      tween: Tween(begin: const Offset(1, 0), end: Offset.zero),
+      duration: AppTokens.durationBase,
+      curve: AppTokens.curveEnter,
+      builder: (context, offset, child) => SlideTransition(
+        position: AlwaysStoppedAnimation(offset),
+        child: child,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          border: Border(left: BorderSide(color: colorScheme.outlineVariant)),
+        ),
+        child: QueuePanelBody(onCleared: onCleared),
+      ),
+    );
+  }
+}
+
+/// 桌面播放栏：接入真实播放状态与控制器。
+class _PlayerBarHost extends ConsumerWidget {
+  const _PlayerBarHost({
+    required this.onOpenFullscreen,
+    required this.onOpenQueue,
+  });
+
+  final VoidCallback onOpenFullscreen;
+  final VoidCallback onOpenQueue;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final binding = watchPlayerBinding(ref);
+    final state = binding.state;
+    final item = state.currentItem;
+
+    return PlayerBar(
+      title: item?.title,
+      subtitle: item?.author,
+      coverUrl: item?.coverUrl,
+      playing: state.isPlaying,
+      loading: state.isBuffering,
+      position: state.position,
+      duration: state.duration,
+      buffered: state.buffered,
+      volume: state.volume,
+      muted: state.volume <= 0,
+      speed: state.speed,
+      shuffle: state.shuffle,
+      repeat: binding.repeatMode,
+      queueCount: state.queue.length,
+      onTogglePlay: binding.onTogglePlay,
+      onPrevious: binding.onPrevious,
+      onNext: binding.onNext,
+      onSeek: binding.hasTrack ? binding.seek : null,
+      onVolumeChanged: binding.hasTrack ? binding.setVolume : null,
+      onToggleMute: binding.hasTrack ? binding.toggleMute : null,
+      onSpeedChanged: binding.hasTrack ? binding.setSpeed : null,
+      onToggleShuffle: binding.hasTrack ? binding.toggleShuffle : null,
+      onCycleRepeat: binding.hasTrack ? binding.cycleRepeat : null,
+      onOpenQueue: binding.hasTrack ? onOpenQueue : null,
+      onOpenFullscreen: binding.hasTrack ? onOpenFullscreen : null,
     );
   }
 }
@@ -157,7 +323,8 @@ class _Sidebar extends StatelessWidget {
               onOpenAccount: () => navigationShell.goBranch(
                 AppDestination.settings.index,
                 initialLocation:
-                    navigationShell.currentIndex == AppDestination.settings.index,
+                    navigationShell.currentIndex ==
+                    AppDestination.settings.index,
               ),
             ),
             Padding(
@@ -168,7 +335,7 @@ class _Sidebar extends StatelessWidget {
                 AppTokens.space4,
               ),
               child: Text(
-                'v${AppConstants.appVersion} · 阶段 2',
+                'v${AppConstants.appVersion} · 阶段 3',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -294,75 +461,75 @@ class _AccountFooter extends ConsumerWidget {
         ),
         data: (auth) => switch (auth) {
           AuthLoggedIn(:final user) => Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: onOpenAccount,
-                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppTokens.space2,
-                    AppTokens.space2,
-                    0,
-                    AppTokens.space2,
-                  ),
-                  child: Row(
-                    children: [
-                      ClipOval(
-                        child: SizedBox(
-                          width: 32,
-                          height: 32,
-                          child: _AccountAvatar(
-                            url: user.face,
-                            colorScheme: colorScheme,
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onOpenAccount,
+              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppTokens.space2,
+                  AppTokens.space2,
+                  0,
+                  AppTokens.space2,
+                ),
+                child: Row(
+                  children: [
+                    ClipOval(
+                      child: SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: _AccountAvatar(
+                          url: user.face,
+                          colorScheme: colorScheme,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppTokens.space2),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user.uname,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: AppTokens.space2),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user.uname,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                          Text(
+                            '已登录',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
                             ),
-                            Text(
-                              '已登录',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        tooltip: '退出登录',
-                        onPressed: () => confirmLogoutDialog(context, ref),
-                        icon: const Icon(Icons.logout_rounded, size: 18),
-                      ),
-                    ],
-                  ),
+                    ),
+                    IconButton(
+                      tooltip: '退出登录',
+                      onPressed: () => confirmLogoutDialog(context, ref),
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                    ),
+                  ],
                 ),
               ),
             ),
+          ),
           AuthExpired() => _AccountTile(
-              icon: Icons.lock_clock_outlined,
-              title: '登录已过期',
-              actionLabel: '重新登录',
-              onAction: () => context.push('/login'),
-            ),
+            icon: Icons.lock_clock_outlined,
+            title: '登录已过期',
+            actionLabel: '重新登录',
+            onAction: () => context.push('/login'),
+          ),
           AuthUnknown() || AuthLoggedOut() => _AccountTile(
-              icon: Icons.account_circle_outlined,
-              title: '未登录',
-              actionLabel: '登录',
-              onAction: () => context.push('/login'),
-            ),
+            icon: Icons.account_circle_outlined,
+            title: '未登录',
+            actionLabel: '登录',
+            onAction: () => context.push('/login'),
+          ),
         },
       ),
     );
@@ -455,20 +622,78 @@ class _AccountTile extends StatelessWidget {
   }
 }
 
-class _MobileShell extends StatelessWidget {
+/// 移动外壳：内容区 + （有曲目时）紧凑播放条 + 底部导航。
+///
+/// 全屏播放页通过根路由 push 打开，队列使用底部 Sheet。
+class _MobileShell extends ConsumerWidget {
   const _MobileShell({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
+  void _openNowPlaying(BuildContext context, WidgetRef ref) {
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (context) => NowPlayingView(
+          compact: true,
+          onClose: () => Navigator.of(context).pop(),
+          onOpenQueue: () => openQueueSheet(context),
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final primary = AppDestination.primaryDestinations;
     final selectedIndex = primary.indexWhere(
       (destination) => destination.index == navigationShell.currentIndex,
     );
 
+    // 监听播放状态：进入错误态 / 队列播放完毕时提示。
+    ref.listen(playerStateProvider, (previous, next) {
+      final prev = previous?.value;
+      final state = next.value;
+      if (state == null) return;
+      final messenger = ScaffoldMessenger.of(context);
+      if (state.hasError && !(prev?.hasError ?? false)) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(state.errorMessage ?? '无法播放，请稍后重试')),
+          );
+      } else if (state.status == PlayerStatus.completed &&
+          prev?.status != PlayerStatus.completed) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('队列已播放完毕')));
+      }
+    });
+
+    final binding = watchPlayerBinding(ref);
+    final state = binding.state;
+    final item = state.currentItem;
+
     return Scaffold(
-      body: navigationShell,
+      body: Column(
+        children: [
+          Expanded(child: navigationShell),
+          // 有曲目时在底部导航上方显示紧凑播放条；无曲目时不占空间。
+          if (item != null)
+            PlayerBar(
+              compact: true,
+              coverHeroTag: 'player-cover',
+              title: item.title,
+              coverUrl: item.coverUrl,
+              playing: state.isPlaying,
+              loading: state.isBuffering,
+              position: state.position,
+              duration: state.duration,
+              onTogglePlay: binding.onTogglePlay,
+              onNext: binding.onNext,
+              onOpenFullscreen: () => _openNowPlaying(context, ref),
+            ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
         onDestinationSelected: (index) {

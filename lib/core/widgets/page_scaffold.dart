@@ -52,10 +52,7 @@ class PageScaffold extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            title,
-                            style: theme.textTheme.headlineMedium,
-                          ),
+                          Text(title, style: theme.textTheme.headlineMedium),
                           if (subtitle != null) ...[
                             const SizedBox(height: AppTokens.space1),
                             Text(

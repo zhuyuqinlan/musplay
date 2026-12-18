@@ -1,0 +1,176 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:musplay/core/network/bilibili_api_client.dart';
+import 'package:musplay/core/network/network_providers.dart';
+import 'package:musplay/core/storage/secure_store.dart';
+import 'package:musplay/data/data_providers.dart';
+import 'package:musplay/features/player/application/playback_coordinator.dart';
+import 'package:musplay/features/player/application/player_providers.dart';
+import 'package:musplay/features/search/presentation/video_detail_page.dart';
+
+import '../../helpers/fake_audio_engine.dart';
+
+const _imgUrl =
+    'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png';
+const _subUrl =
+    'https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png';
+
+ResponseBody _json(Map<String, dynamic> body) => ResponseBody.fromString(
+  jsonEncode(body),
+  200,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
+
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this.handler);
+
+  final ResponseBody Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+void main() {
+  testWidgets('视频详情页选择音频流并立即播放 / 加入队列', (tester) async {
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': -101,
+          'data': {
+            'isLogin': false,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/web-interface/wbi/view') {
+        return _json({
+          'code': 0,
+          'data': {
+            'bvid': 'BV1xx411c7mD',
+            'aid': 170001,
+            'cid': 1001,
+            'title': '测试音频',
+            'desc': '简介',
+            'pic': '',
+            'duration': 242,
+            'owner': {'mid': 1, 'name': 'UP 主', 'face': ''},
+            'stat': {'view': 100},
+            'pages': [
+              {'cid': 1001, 'page': 1, 'part': '完整版', 'duration': 242},
+            ],
+          },
+        });
+      }
+      if (path == '/x/player/wbi/playurl') {
+        return _json({
+          'code': 0,
+          'data': {
+            'dash': {
+              'duration': 242,
+              'audio': [
+                {
+                  'id': 30280,
+                  'baseUrl': 'https://upos.example/192.m4s',
+                  'bandwidth': 190000,
+                  'codecs': 'mp4a.40.2',
+                  'mimeType': 'audio/mp4',
+                },
+                {
+                  'id': 30232,
+                  'baseUrl': 'https://upos.example/132.m4s',
+                  'bandwidth': 130000,
+                  'codecs': 'mp4a.40.2',
+                  'mimeType': 'audio/mp4',
+                },
+              ],
+              'flac': {
+                'display': true,
+                'audio': {
+                  'id': 30251,
+                  'baseUrl': 'https://upos.example/flac.m4s',
+                  'bandwidth': 900000,
+                  'codecs': 'fLaC',
+                  'mimeType': 'audio/mp4',
+                },
+              },
+            },
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    final engine = FakeAudioEngine();
+    final container = ProviderContainer(
+      overrides: [
+        secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+        dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
+        playbackCoordinatorProvider.overrideWith((ref) {
+          final repository = ref.watch(audioStreamRepositoryProvider);
+          final coordinator = PlaybackCoordinator(
+            engine: engine,
+            resolveStream: (item, {forceRefresh = false}) =>
+                resolvePlaybackStream(
+                  repository,
+                  item,
+                  forceRefresh: forceRefresh,
+                ),
+          );
+          ref.onDispose(coordinator.dispose);
+          return coordinator;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: VideoDetailPage(routeId: 'BV1xx411c7mD'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('可用音频流'), findsOneWidget);
+    expect(find.text('Hi-Res 无损'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '立即播放'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '加入队列'), findsOneWidget);
+
+    // 选择 192K 音频流
+    await tester.tap(find.text('192K'));
+    await tester.pump();
+
+    await tester.tap(find.widgetWithText(FilledButton, '立即播放'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final coordinator = container.read(playbackCoordinatorProvider);
+    expect(coordinator.state.currentItem?.title, '测试音频');
+    expect(coordinator.state.currentItem?.preferredStreamId, 30280);
+    expect(coordinator.state.isPlaying, isTrue);
+    expect(engine.loadedUrls, ['https://upos.example/192.m4s']);
+    expect(find.textContaining('正在播放'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, '加入队列'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('该视频已在播放队列中'), findsOneWidget);
+  });
+}
