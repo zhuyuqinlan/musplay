@@ -264,20 +264,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter pub get
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $log = Join-Path $env:RUNNER_TEMP "windows-build.txt"
-          $output = & flutter build windows --release 2>&1 | Out-String
-          $status = $LASTEXITCODE
-          $output | Tee-Object -FilePath $log | Write-Output
-          if ($status -ne 0) {
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            Copy-Item $log "windows-${{ matrix.arch }}-build-log.txt"
-            git checkout -B "ci-debug-win-${{ matrix.arch }}"
-            git add -f "windows-${{ matrix.arch }}-build-log.txt"
-            git commit -m "ci: capture windows ${{ matrix.arch }} build failure log"
-            git push "origin" "HEAD:refs/heads/ci-debug-win-${{ matrix.arch }}" --force
-          }
-          exit $status
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Locate Windows build output
         id: locate
