@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_tokens.dart';
+
 /// 桌面端底部播放控制栏。
 ///
 /// 当前阶段仅展示空闲状态，播放控制将在第 3 阶段接入真实播放引擎后启用。
@@ -10,33 +13,35 @@ class PlayerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final appColors = context.appColors;
 
     return Container(
-      height: 78,
+      height: AppTokens.playerBarHeight,
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainer,
+        color: appColors.playerBar,
         border: Border(
           top: BorderSide(
             color: colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: AppTokens.space5),
       child: Row(
         children: [
+          // 封面占位：空闲时为低对比度的圆角方块。
           Container(
-            width: 48,
-            height: 48,
+            width: AppTokens.coverSm,
+            height: AppTokens.coverSm,
             decoration: BoxDecoration(
               color: colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
             ),
             child: Icon(
               Icons.music_note_rounded,
               color: colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppTokens.space3),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 260),
             child: Column(
@@ -47,9 +52,7 @@ class PlayerBar extends StatelessWidget {
                   '未在播放',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: theme.textTheme.titleSmall,
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -74,9 +77,19 @@ class PlayerBar extends StatelessWidget {
             tooltip: '上一首',
             icon: const Icon(Icons.skip_previous_rounded),
           ),
+          // 主播放键：填充圆形，启用后使用强调色实底。
           IconButton.filled(
             onPressed: null,
             tooltip: '播放',
+            style: IconButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              iconSize: 26,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
+              disabledBackgroundColor: colorScheme.surfaceContainerHighest,
+              disabledForegroundColor: colorScheme.onSurfaceVariant,
+              shape: const CircleBorder(),
+            ),
             icon: const Icon(Icons.play_arrow_rounded),
           ),
           IconButton(
@@ -89,7 +102,7 @@ class PlayerBar extends StatelessWidget {
             tooltip: '循环模式',
             icon: const Icon(Icons.repeat_rounded),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AppTokens.space1),
           IconButton(
             onPressed: null,
             tooltip: '播放队列',

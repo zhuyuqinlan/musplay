@@ -1,8 +1,15 @@
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/constants/bilibili_constants.dart';
+import '../../../core/utils/error_message.dart';
 import '../../../core/widgets/page_scaffold.dart';
+import '../../../data/data_providers.dart';
+import '../../../data/models/auth_state.dart';
+import '../../auth/application/auth_controller.dart';
+import '../../auth/presentation/logout_confirm.dart';
 import '../application/theme_mode_controller.dart';
 
 /// 设置页：主题模式切换与关于信息。
@@ -13,13 +20,146 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final themeMode = ref.watch(themeModeProvider);
+    final authAsync = ref.watch(authControllerProvider);
+    final persistenceAvailable =
+        ref.watch(authRepositoryProvider).persistenceAvailable;
 
     return PageScaffold(
       title: '设置',
-      subtitle: '外观、关于与开源许可',
+      subtitle: '账号、外观、关于与开源许可',
       child: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          Text(
+            '账号',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: authAsync.when(
+              loading: () => const ListTile(
+                leading: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                title: Text('正在检查登录状态…'),
+              ),
+              error: (error, stackTrace) => ListTile(
+                leading: Icon(
+                  Icons.error_outline_rounded,
+                  color: theme.colorScheme.error,
+                ),
+                title: const Text('无法获取登录状态'),
+                subtitle: Text(errorMessageFor(error)),
+                trailing: TextButton(
+                  onPressed: () =>
+                      ref.read(authControllerProvider.notifier).refresh(),
+                  child: const Text('重试'),
+                ),
+              ),
+              data: (auth) => switch (auth) {
+                AuthLoggedIn(:final user) => Column(
+                    children: [
+                      ListTile(
+                        leading: ClipOval(
+                          child: SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: user.face.isEmpty
+                                ? Container(
+                                    color: theme.colorScheme.secondaryContainer,
+                                    child: Icon(
+                                      Icons.person_rounded,
+                                      color: theme.colorScheme
+                                          .onSecondaryContainer,
+                                    ),
+                                  )
+                                : Image.network(
+                                    user.face,
+                                    fit: BoxFit.cover,
+                                    headers: BilibiliConstants.streamHeaders,
+                                    errorBuilder: (context, error, stackTrace) =>
+                                        Container(
+                                      color: theme
+                                          .colorScheme.secondaryContainer,
+                                      child: Icon(
+                                        Icons.person_rounded,
+                                        color: theme.colorScheme
+                                            .onSecondaryContainer,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        title: Text(
+                          user.uname,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'UID ${user.mid} · Lv.${user.level}'
+                          '${user.isVip ? ' · 大会员' : ''}',
+                        ),
+                      ),
+                      const Divider(indent: 72),
+                      ListTile(
+                        leading: const Icon(Icons.logout_rounded),
+                        title: const Text('退出登录'),
+                        subtitle: const Text('清除本机保存的登录 Cookie'),
+                        onTap: () => confirmLogoutDialog(context, ref),
+                      ),
+                    ],
+                  ),
+                AuthExpired() => ListTile(
+                    leading: const Icon(Icons.lock_clock_outlined),
+                    title: const Text('登录已过期'),
+                    subtitle: const Text('请重新扫码登录以继续访问账号内容'),
+                    trailing: FilledButton.tonal(
+                      onPressed: () => context.push('/login'),
+                      child: const Text('重新登录'),
+                    ),
+                  ),
+                AuthUnknown() || AuthLoggedOut() => ListTile(
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: const Text('未登录'),
+                    subtitle: const Text('登录后可访问收藏夹、稍后再看与历史记录'),
+                    trailing: FilledButton.tonal(
+                      onPressed: () => context.push('/login'),
+                      child: const Text('扫码登录'),
+                    ),
+                  ),
+              },
+            ),
+          ),
+          if (!persistenceAvailable) ...[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '系统密钥环不可用，登录状态仅保存在本次会话中，重启后需要重新登录。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 28),
           Text(
             '外观',
             style: theme.textTheme.titleMedium?.copyWith(
@@ -93,7 +233,7 @@ class SettingsPage extends ConsumerWidget {
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('版本'),
                   trailing: Text(
-                    '${AppConstants.appVersion} · 阶段 1',
+                    '${AppConstants.appVersion} · 阶段 2',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

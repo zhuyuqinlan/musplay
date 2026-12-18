@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musplay/app/app.dart';
+import 'package:musplay/core/network/network_providers.dart';
 import 'package:musplay/core/storage/preferences.dart';
+import 'package:musplay/core/storage/secure_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<Widget> _buildApp({Map<String, Object> initial = const {}}) async {
@@ -11,6 +13,7 @@ Future<Widget> _buildApp({Map<String, Object> initial = const {}}) async {
   return ProviderScope(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(preferences),
+      secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
     ],
     child: const MusplayApp(),
   );
@@ -50,7 +53,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('搜索模块'), findsOneWidget);
+    expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
   });
 
   testWidgets('设置页切换深色主题并写入本地设置', (tester) async {

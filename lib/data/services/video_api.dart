@@ -1,0 +1,73 @@
+import '../../core/constants/bilibili_constants.dart';
+import '../../core/network/bilibili_api_client.dart';
+import '../../core/network/bilibili_exception.dart';
+import '../models/video_detail.dart';
+import '../models/video_search_result.dart';
+
+/// 视频相关接口：搜索与视频信息。
+class VideoApi {
+  VideoApi(this._client);
+
+  final BilibiliApiClient _client;
+
+  /// 搜索视频（需要 WBI 签名与 `buvid3`）。
+  Future<VideoSearchResult> searchVideos(
+    String keyword, {
+    int page = 1,
+  }) async {
+    await _client.ensureBuvid();
+    final data = await _client.getData(
+      '${BilibiliConstants.apiBase}/x/web-interface/wbi/search/type',
+      query: {
+        'search_type': 'video',
+        'keyword': keyword,
+        'page': page,
+      },
+      wbi: true,
+    );
+    if (data is! Map) {
+      throw const BilibiliParseException('搜索接口返回格式异常');
+    }
+    return VideoSearchResult.fromData(Map<String, dynamic>.from(data));
+  }
+
+  /// 获取视频详情，支持 bvid 或 aid。
+  Future<VideoDetail> fetchVideoDetail({String? bvid, int? aid}) async {
+    if ((bvid == null || bvid.isEmpty) && aid == null) {
+      throw const BilibiliApiException('需要提供 BV 号或 AV 号');
+    }
+    final normalizedBvid =
+        (bvid == null || bvid.isEmpty) ? null : bvid;
+    final query = <String, dynamic>{
+      'bvid': ?normalizedBvid,
+      'aid': ?aid,
+    };
+    try {
+      final data = await _client.getData(
+        '${BilibiliConstants.apiBase}/x/web-interface/wbi/view',
+        query: query,
+        wbi: true,
+      );
+      if (data is! Map) {
+        throw const BilibiliParseException('视频信息接口返回格式异常');
+      }
+      return VideoDetail.fromViewData(Map<String, dynamic>.from(data));
+    } on BilibiliAuthException {
+      rethrow;
+    } on BilibiliNotFoundException {
+      rethrow;
+    } on BilibiliPermissionException {
+      rethrow;
+    } on BilibiliException {
+      // wbi/view 不可用时回退到文档中保留的非 WBI 地址
+      final data = await _client.getData(
+        '${BilibiliConstants.apiBase}/x/web-interface/view',
+        query: query,
+      );
+      if (data is! Map) {
+        throw const BilibiliParseException('视频信息接口返回格式异常');
+      }
+      return VideoDetail.fromViewData(Map<String, dynamic>.from(data));
+    }
+  }
+}

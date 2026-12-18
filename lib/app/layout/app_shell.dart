@@ -1,8 +1,15 @@
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_tokens.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/constants/bilibili_constants.dart';
 import '../../core/utils/breakpoints.dart';
+import '../../data/models/auth_state.dart';
+import '../../features/auth/application/auth_controller.dart';
+import '../../features/auth/presentation/logout_confirm.dart';
 import '../../features/player/presentation/widgets/player_bar.dart';
 import '../navigation/app_destination.dart';
 
@@ -32,11 +39,16 @@ class _DesktopShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       body: Row(
         children: [
           _Sidebar(navigationShell: navigationShell),
-          const VerticalDivider(width: 1),
+          VerticalDivider(
+            width: 1,
+            color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+          ),
           Expanded(
             child: Column(
               children: [
@@ -60,32 +72,39 @@ class _Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final appColors = context.appColors;
 
     return Container(
-      width: 232,
-      color: colorScheme.surfaceContainerLow,
+      width: AppTokens.sidebarWidth,
+      color: appColors.sidebar,
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.space5,
+                AppTokens.space6,
+                AppTokens.space5,
+                AppTokens.space5,
+              ),
               child: Row(
                 children: [
+                  // 品牌标识：强调色实底，不用渐变。
                   Container(
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: colorScheme.primary,
-                      borderRadius: BorderRadius.circular(12),
+                      color: appColors.accent,
+                      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                     ),
                     child: Icon(
                       Icons.graphic_eq_rounded,
-                      color: colorScheme.onPrimary,
+                      color: appColors.onAccent,
                       size: 22,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppTokens.space3),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,11 +132,13 @@ class _Sidebar extends StatelessWidget {
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTokens.space3,
+                ),
                 children: [
                   for (final destination in AppDestination.values)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
+                      padding: const EdgeInsets.only(bottom: AppTokens.space1),
                       child: _SidebarItem(
                         destination: destination,
                         selected:
@@ -132,10 +153,22 @@ class _Sidebar extends StatelessWidget {
                 ],
               ),
             ),
+            _AccountFooter(
+              onOpenAccount: () => navigationShell.goBranch(
+                AppDestination.settings.index,
+                initialLocation:
+                    navigationShell.currentIndex == AppDestination.settings.index,
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.space5,
+                AppTokens.space1,
+                AppTokens.space5,
+                AppTokens.space4,
+              ),
               child: Text(
-                'v${AppConstants.appVersion} · 阶段 1',
+                'v${AppConstants.appVersion} · 阶段 2',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -163,40 +196,257 @@ class _SidebarItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final appColors = context.appColors;
+
+    // 选中态：强调色实底 + 白色图标，单选明确；未选中为中性色。
     final foreground = selected
-        ? colorScheme.onSecondaryContainer
+        ? appColors.onAccent
         : colorScheme.onSurfaceVariant;
+    final background = selected ? appColors.accent : Colors.transparent;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        hoverColor: appColors.hover,
+        highlightColor: appColors.hover,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          duration: AppTokens.durationBase,
+          curve: AppTokens.curveEnter,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.space3,
+            vertical: 11,
+          ),
           decoration: BoxDecoration(
-            color: selected ? colorScheme.secondaryContainer : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            color: background,
+            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           ),
           child: Row(
             children: [
-              Icon(
-                selected ? destination.selectedIcon : destination.icon,
-                size: 22,
-                color: foreground,
+              AnimatedSwitcher(
+                duration: AppTokens.durationFast,
+                switchInCurve: AppTokens.curveEnter,
+                transitionBuilder: (child, animation) =>
+                    ScaleTransition(scale: animation, child: child),
+                child: Icon(
+                  selected ? destination.selectedIcon : destination.icon,
+                  key: ValueKey(selected),
+                  size: 22,
+                  color: foreground,
+                ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppTokens.space3),
               Expanded(
                 child: Text(
                   destination.label,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: foreground,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountFooter extends ConsumerWidget {
+  const _AccountFooter({required this.onOpenAccount});
+
+  final VoidCallback onOpenAccount;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final authAsync = ref.watch(authControllerProvider);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.space3,
+        0,
+        AppTokens.space3,
+        AppTokens.space2,
+      ),
+      child: authAsync.when(
+        loading: () => const _AccountTile(
+          icon: Icons.account_circle_outlined,
+          title: '检查登录状态…',
+          trailing: SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+        error: (error, stackTrace) => _AccountTile(
+          icon: Icons.error_outline_rounded,
+          title: '登录状态获取失败',
+          trailing: IconButton(
+            tooltip: '重试',
+            onPressed: () =>
+                ref.read(authControllerProvider.notifier).refresh(),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+          ),
+        ),
+        data: (auth) => switch (auth) {
+          AuthLoggedIn(:final user) => Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onOpenAccount,
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTokens.space2,
+                    AppTokens.space2,
+                    0,
+                    AppTokens.space2,
+                  ),
+                  child: Row(
+                    children: [
+                      ClipOval(
+                        child: SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: _AccountAvatar(
+                            url: user.face,
+                            colorScheme: colorScheme,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppTokens.space2),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user.uname,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              '已登录',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '退出登录',
+                        onPressed: () => confirmLogoutDialog(context, ref),
+                        icon: const Icon(Icons.logout_rounded, size: 18),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          AuthExpired() => _AccountTile(
+              icon: Icons.lock_clock_outlined,
+              title: '登录已过期',
+              actionLabel: '重新登录',
+              onAction: () => context.push('/login'),
+            ),
+          AuthUnknown() || AuthLoggedOut() => _AccountTile(
+              icon: Icons.account_circle_outlined,
+              title: '未登录',
+              actionLabel: '登录',
+              onAction: () => context.push('/login'),
+            ),
+        },
+      ),
+    );
+  }
+}
+
+class _AccountAvatar extends StatelessWidget {
+  const _AccountAvatar({required this.url, required this.colorScheme});
+
+  final String url;
+  final ColorScheme colorScheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      color: colorScheme.secondaryContainer,
+      child: Icon(
+        Icons.person_rounded,
+        size: 18,
+        color: colorScheme.onSecondaryContainer,
+      ),
+    );
+    if (url.isEmpty) return fallback;
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      headers: BilibiliConstants.streamHeaders,
+      errorBuilder: (context, error, stackTrace) => fallback,
+    );
+  }
+}
+
+class _AccountTile extends StatelessWidget {
+  const _AccountTile({
+    required this.icon,
+    required this.title,
+    this.actionLabel,
+    this.onAction,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: actionLabel == null ? null : onAction,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.space2,
+            vertical: AppTokens.space2,
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
+              const SizedBox(width: AppTokens.space2),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+              ?trailing,
+              if (actionLabel != null)
+                TextButton(
+                  onPressed: onAction,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  child: Text(actionLabel!),
+                ),
             ],
           ),
         ),

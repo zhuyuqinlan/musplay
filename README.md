@@ -9,7 +9,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | 阶段 1 | 项目基础：工程初始化、依赖、目录结构、主题、响应式布局、导航 | 已完成 |
-| 阶段 2 | Bilibili API：网络层、扫码登录、用户信息、搜索、视频信息、音频流 | 未开始 |
+| 阶段 2 | Bilibili API：网络层、扫码登录、用户信息、搜索、视频信息、音频流 | 已完成 |
 | 阶段 3 | 播放器：统一播放接口、队列、进度控制、后台播放、系统媒体控制 | 未开始 |
 | 阶段 4 | 音乐管理：收藏夹、播放列表、历史记录、稍后再看、本地音乐、下载 | 未开始 |
 | 阶段 5 | 平台适配：Windows 系统托盘、Linux Wayland / MPRIS、Android 后台播放、Mini Player | 未开始 |
@@ -35,14 +35,17 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [material_ui](https://pub.dev/packages/material_ui)（Flutter 官方 Material UI 库）
 - [flutter_riverpod](https://pub.dev/packages/flutter_riverpod)（状态管理）
 - [go_router](https://pub.dev/packages/go_router)（页面路由）
-- [dio](https://pub.dev/packages/dio)（HTTP 请求，阶段 2 启用）
-- [shared_preferences](https://pub.dev/packages/shared_preferences)（当前用于主题设置持久化）
+- [dio](https://pub.dev/packages/dio)（HTTP 请求）
+- [shared_preferences](https://pub.dev/packages/shared_preferences)（主题等轻量设置持久化）
+- [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage)（Bilibili Cookie 与 refresh_token 安全存储）
+- [qr_flutter](https://pub.dev/packages/qr_flutter)（登录二维码渲染）
+- [crypto](https://pub.dev/packages/crypto)（WBI 签名 MD5）
+- [http_parser](https://pub.dev/packages/http_parser)（HTTP 解析相关）
 
 后续阶段按需引入并在引入前审计许可证：
 
 - 音频引擎：`just_audio`（评估跨平台支持）、`media_kit` / libmpv（桌面端候选）
 - 本地数据：Hive 或 SQLite
-- 账号凭据：`flutter_secure_storage`
 - 平台适配：系统托盘、窗口管理、媒体控制（MPRIS / Android MediaSession）等
 
 依赖许可证审计记录见 [docs/licenses.md](docs/licenses.md)。
@@ -84,11 +87,13 @@ lib/
 └── main.dart
 ```
 
-架构设计见 [docs/architecture.md](docs/architecture.md)。
+架构设计见 [docs/architecture.md](docs/architecture.md)，视觉与交互规范见 [docs/design.md](docs/design.md)。
 
 ## 开发环境
 
 仓库使用 [mise](https://mise.jdx.dev/) 管理 Flutter 与 Java 版本，配置见 `mise.toml`。
+
+Linux 构建 `flutter_secure_storage` 需要系统开发包 `libsecret`（Fedora：`sudo dnf install libsecret-devel`，Debian/Ubuntu：`sudo apt install libsecret-1-dev`）；运行时需要可用的密钥环（KDE KWallet / GNOME Keyring）。密钥环不可用时应用会降级为内存 Cookie，不会崩溃。
 
 ```bash
 flutter pub get

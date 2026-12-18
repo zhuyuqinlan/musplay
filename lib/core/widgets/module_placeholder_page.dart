@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_destination.dart';
+import '../../app/theme/app_tokens.dart';
 import 'page_scaffold.dart';
 
 /// 尚未实现模块的说明页。
@@ -25,40 +26,41 @@ class ModulePlaceholderPage extends StatelessWidget {
       title: destination.label,
       subtitle: destination.summary,
       child: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
+        padding: const EdgeInsets.only(bottom: AppTokens.space8),
         children: [
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(AppTokens.space6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
+                      // 模块图标：强调色浅底，与侧边栏选中态呼应。
                       Container(
                         width: 52,
                         height: 52,
                         decoration: BoxDecoration(
                           color: colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(
+                            AppTokens.radiusLg,
+                          ),
                         ),
                         child: Icon(
                           destination.icon,
                           color: colorScheme.onPrimaryContainer,
                         ),
                       ),
-                      const SizedBox(width: 16),
+                      const SizedBox(width: AppTokens.space4),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               '${destination.label}模块',
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: theme.textTheme.titleLarge,
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: AppTokens.space1),
                             Text(
                               '计划于第 ${destination.phase} 阶段实现',
                               style: theme.textTheme.bodyMedium?.copyWith(
@@ -68,35 +70,42 @@ class ModulePlaceholderPage extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Chip(
-                        label: Text('阶段 ${destination.phase}'),
-                        visualDensity: VisualDensity.compact,
-                        side: BorderSide.none,
-                        backgroundColor: colorScheme.secondaryContainer,
-                        labelStyle: theme.textTheme.labelMedium?.copyWith(
-                          color: colorScheme.onSecondaryContainer,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTokens.space3,
+                          vertical: AppTokens.space2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(
+                            AppTokens.radiusFull,
+                          ),
+                        ),
+                        child: Text(
+                          '阶段 ${destination.phase}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colorScheme.onSecondaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppTokens.space5),
                   Text(
                     '当前版本已完成导航与布局基础，该模块的业务功能尚未接入。',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    '计划能力',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppTokens.space5),
+                  Text('计划能力', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: AppTokens.space3),
                   for (final feature in features)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.only(
+                        bottom: AppTokens.space3,
+                      ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -108,12 +117,9 @@ class ModulePlaceholderPage extends StatelessWidget {
                               color: colorScheme.primary,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: AppTokens.space2),
                           Expanded(
-                            child: Text(
-                              feature,
-                              style: theme.textTheme.bodyMedium,
-                            ),
+                            child: Text(feature, style: theme.textTheme.bodyMedium),
                           ),
                         ],
                       ),

@@ -32,6 +32,51 @@
 
 未在本机验证：Windows 构建（需 Windows 主机）。
 
-## 阶段 2：Bilibili API（未开始）
+## 阶段 2：Bilibili API（已完成）
 
-计划内容：网络请求层（Dio、Cookie、WBI、错误处理）、二维码登录、用户信息、视频搜索、视频信息解析、音频流获取。详见 [research.md](research.md) 与 [architecture.md](architecture.md)。
+完成日期：2026-12-18
+
+### 已完成内容
+
+- 网络层（`lib/core/network`）：
+  - `BilibiliApiClient`：统一 Dio 请求、Cookie 附加与 `Set-Cookie` 写回、WBI 签名、业务 `code` 校验与错误映射；网络层不依赖 Riverpod。
+  - `CookieStore`：记录 Cookie 作用域（`domain` / `hostOnly`）与过期时间，按请求 host 匹配；处理 `Max-Age=0` / 过期删除；通过 `SecureKeyValueStore` 持久化；安全存储不可用时降级为内存 Cookie 并暴露 `persistenceAvailable`。
+  - `SecureKeyValueStore`：生产使用 `flutter_secure_storage`，测试使用 `MemoryKeyValueStore`。
+  - `WbiSigner`：实现 `mixin_key` 与 `w_rid`，使用文档验证向量测试；`BilibiliApiClient` 从 `nav` 的 `data.wbi_img` 获取并缓存密钥（未登录 `-101` 时仍读取 `data`），遇到 `-352` 清空缓存并重签重试一次。
+  - 搜索前通过 `x/frontend/finger/spi` 获取 `buvid3` / `buvid4`。
+  - `BilibiliException` 体系：登录过期（-101 / -658）、风控（-352 / -412 / -799 / -509）、权限（-403 / -689）、不存在（-404 / 稿件不可见类）、网络异常、解析异常。
+- 数据层（`lib/data`）：
+  - 模型：`BilibiliUser`、`VideoSummary`、`VideoSearchResult`、`VideoDetail`、`VideoPage`、`AudioStream`、`PlayUrlResult`、`QrCodeInfo`、`QrLoginPollResult`、`AuthState`、`VideoDetailBundle`。
+  - 服务：`AuthApi`（二维码生成 / 轮询、nav、buvid）、`VideoApi`（搜索、视频详情，`wbi/view` 失败回退 `/x/web-interface/view`）、`PlayUrlApi`（`player/wbi/playurl`，`fnval=4048`、`platform=pc`）。
+  - 仓库：`AuthRepository`（登录态恢复、二维码登录、`refresh_token` 持久化、退出）、`VideoRepository`、`AudioStreamRepository`（按 `(bvid, cid)` 内存缓存 110 分钟，支持强制刷新）。
+  - 音频流解析：合并 `dash.audio` / `dash.dolby.audio` / `dash.flac.audio`，按音质优先级排序（30251 → 30250 → 30280 → 30232 → 30216，同 id 取高带宽）；流对象携带 `Referer` / `User-Agent` 与主 / 备用候选地址。
+  - BV / AV 号与视频链接解析（`core/utils/video_reference.dart`）。
+- 功能层（`lib/features`）：
+  - 账号：`AuthController`（`AuthUnknown` / `AuthLoggedOut` / `AuthLoggedIn` / `AuthExpired`）、`QrLoginController`（2 秒轮询、180 秒超时、状态机、页面销毁取消、登录成功后刷新登录态）。
+  - 登录页（`/login`）：二维码展示、加载 / 等待 / 已扫码 / 过期 / 失败 / 成功状态、刷新二维码、安全提示。
+  - 搜索页：关键词搜索、BV / AV 号与链接解析、分页自动加载、骨架屏、空态 / 错误态、结果列表。
+  - 视频详情页（`/video/:routeId`）：视频信息、分 P 切换、可用音频流列表与推荐标记、刷新。
+  - 设置页新增账号分组（登录 / 过期 / 已登录信息 / 退出登录 / 密钥环不可用提示）；桌面侧边栏新增账号入口。
+- 设计：由 designer 产出 `docs/design.md` 与设计 tokens（`app_tokens.dart`、`app_colors.dart`），更新主题、侧边栏、页面骨架、播放栏与首页视觉；新增页面遵循同一设计语言。
+- 架构评估：由 oracle 评估阶段 2 方案，采纳 Cookie 作用域与过期、安全存储降级、`buvid3`、二维码轮询生命周期、音频流 headers 与候选地址、WBI 重试一次、阶段 2 不提前抽象播放引擎等建议（见 [architecture.md](architecture.md)）。
+- 文档：更新 `README.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
+
+### 验证记录
+
+| 命令 | 结果 |
+| --- | --- |
+| `flutter analyze` | `No issues found!` |
+| `flutter test` | 33 个测试全部通过：WBI 向量、Cookie 作用域 / 过期 / 持久化 / 降级、错误映射、音频流解析与排序、搜索 / 详情模型解析、BV/AV 解析、API 客户端签名与 `-352` 重试、二维码轮询中间态、登录态恢复、搜索 → 视频详情集成流程、扫码登录页展示、二维码轮询状态机、主题与导航 |
+| `flutter build linux --debug` | 成功：`build/linux/x64/debug/bundle/musplay`。本机缺少 `libsecret-devel` 头文件，验证时临时从 Fedora RPM 提取头文件到 `/tmp/opencode/libsecret-root` 并通过 `PKG_CONFIG_PATH` 指向；正式开发需执行 `sudo dnf install libsecret-devel` |
+| `flutter build apk --debug` | 成功：`build/app/outputs/flutter-apk/app-debug.apk`（使用 `FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com` 覆盖 TUNA 镜像缺失的引擎产物） |
+
+### 待实测确认（真实网络环境）
+
+- `wbi/view` 是否要求 WBI 签名（已实现签名 + 非 WBI 回退）。
+- `fnval=4048` 与 `fnval=16` 的实际返回差异。
+- 未登录 + `buvid3` 时搜索是否可用。
+- 视频 Hi-Res 无损 / 杜比音轨的实际权限与返回结构。
+
+## 阶段 3：播放器（未开始）
+
+计划内容：跨平台音频引擎选型（Android `just_audio` + `audio_service` / 桌面 `media_kit` 评估）、统一播放接口、播放队列、进度 / 音量 / 倍速 / 循环 / 随机、后台播放与系统媒体控制、错误重试与断点恢复。

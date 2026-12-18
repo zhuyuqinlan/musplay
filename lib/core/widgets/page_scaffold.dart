@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme/app_tokens.dart';
 import '../utils/breakpoints.dart';
 
 /// 页面通用骨架：统一内边距、标题区与内容最大宽度。
@@ -20,7 +21,11 @@ class PageScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final compact = AppBreakpoints.isCompact(MediaQuery.sizeOf(context).width);
+    final pagePadding = compact
+        ? AppTokens.pagePaddingCompact
+        : AppTokens.pagePaddingWide;
 
     return SafeArea(
       bottom: false,
@@ -32,9 +37,9 @@ class PageScaffold extends StatelessWidget {
           ),
           child: Padding(
             padding: EdgeInsets.fromLTRB(
-              compact ? 16 : 32,
-              compact ? 20 : 28,
-              compact ? 16 : 32,
+              pagePadding,
+              compact ? AppTokens.space5 : AppTokens.space8,
+              pagePadding,
               0,
             ),
             child: Column(
@@ -49,27 +54,27 @@ class PageScaffold extends StatelessWidget {
                         children: [
                           Text(
                             title,
-                            style: theme.textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.5,
-                            ),
+                            style: theme.textTheme.headlineMedium,
                           ),
                           if (subtitle != null) ...[
-                            const SizedBox(height: 4),
+                            const SizedBox(height: AppTokens.space1),
                             Text(
                               subtitle!,
                               style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                                color: colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ],
                         ],
                       ),
                     ),
-                    ?trailing,
+                    if (trailing != null) ...[
+                      const SizedBox(width: AppTokens.space4),
+                      trailing!,
+                    ],
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: AppTokens.space6),
                 Expanded(child: child),
               ],
             ),
