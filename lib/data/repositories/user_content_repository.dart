@@ -1,7 +1,7 @@
 import '../models/user_content.dart';
 import '../services/user_content_api.dart';
 
-/// 用户内容仓库：收藏夹、稍后再看与观看历史。
+/// 用户内容仓库：收藏夹与观看历史。
 class UserContentRepository {
   UserContentRepository({required this.api});
 
@@ -26,11 +26,10 @@ class UserContentRepository {
     pageSize: pageSize,
   );
 
-  Future<List<WatchLaterItem>> getWatchLater() => api.fetchWatchLater();
-
-  Future<void> addWatchLater(int aid) => api.addWatchLater(aid);
-
-  Future<void> removeWatchLater(int aid) => api.removeWatchLater(aid);
+  Future<void> addFavorite({
+    required int aid,
+    required List<int> mediaIds,
+  }) => api.addFavorite(aid: aid, mediaIds: mediaIds);
 
   Future<BilibiliHistoryPage> getHistory({
     int? cursorMax,

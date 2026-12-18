@@ -7,7 +7,6 @@ import '../../../core/utils/error_message.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../data/models/video_summary.dart';
 import '../../library/application/library_actions_controller.dart';
-import '../../library/presentation/add_to_playlist_dialog.dart';
 import '../../library/presentation/library_widgets.dart';
 import '../application/space_videos_provider.dart';
 
@@ -113,26 +112,6 @@ class _SpaceVideoTile extends ConsumerWidget {
                 bvid: video.bvid,
                 aid: video.aid,
               );
-            case 'favorite':
-              result = await actions.toggleFavoriteEntry(
-                bvid: video.bvid,
-                aid: video.aid,
-              );
-            case 'watchLater':
-              result = await actions.addEntryToWatchLater(aid: video.aid);
-            case 'playlist':
-              try {
-                final track = await actions.resolveTrack(
-                  bvid: video.bvid,
-                  aid: video.aid,
-                );
-                if (context.mounted) {
-                  await showAddToPlaylistDialog(context, ref, track);
-                }
-                return;
-              } catch (error) {
-                result = ActionResult.failure(errorMessageFor(error));
-              }
             default:
               return;
           }
@@ -141,9 +120,6 @@ class _SpaceVideoTile extends ConsumerWidget {
         itemBuilder: (context) => const [
           PopupMenuItem(value: 'play', child: Text('立即播放')),
           PopupMenuItem(value: 'queue', child: Text('加入队列')),
-          PopupMenuItem(value: 'favorite', child: Text('收藏到本地')),
-          PopupMenuItem(value: 'watchLater', child: Text('加入稍后再看')),
-          PopupMenuItem(value: 'playlist', child: Text('添加到歌单')),
         ],
       ),
     );

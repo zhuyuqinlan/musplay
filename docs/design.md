@@ -155,7 +155,7 @@ M3 表面使用约定：
 ```
 ┌ 封面 96×54(16:9) ┐ 标题（2 行，titleSmall）
 │  右下角时长胶囊   │ UP 主 · 播放量 · 时长（bodySmall，onSurfaceVariant）
-└─────────────────┘ 右侧：更多按钮（阶段 4 加入「加入队列/稍后再看」）
+└─────────────────┘ 右侧：更多按钮（阶段 4 加入「加入队列」）
 ```
 高 72–84，封面圆角 8，列表项圆角 14，悬停 `hover` 叠层。选中/正在播放的项：标题变 `primary`，封面左下角显示 3 根跳动的音柱（仅播放中显示）。
 
@@ -165,24 +165,35 @@ M3 表面使用约定：
 ### 5.6 播放栏
 78px。激活态布局、宽度分档与组件规格见第 8 章。空闲态：标题「未在播放」+ 说明，封面为低对比度占位，所有控制 `onPressed: null`。播放键启用强调色实底，切换 播放↔暂停 使用 `curveEmphasized`；进度条内嵌于栏中部（窄栏时收为顶部 2px 细线）。
 
-### 5.7 二维码登录面板
+### 5.7 登录面板（复刻 B 站官网）
+
+宽屏（≥ 860）居中无卡片底板，最大宽 900：左侧二维码与扫码说明，右侧 402px 表单；窄屏上下堆叠（二维码在上、表单在下，可滚动）。右上角统一为关闭按钮。
+
 ```
-┌────────────────────────────┐
-│  [品牌图标]  登录 Bilibili    │  titleLarge
-│  使用 Bilibili App 扫码登录   │  bodyMedium onSurfaceVariant
-│                            │
-│        ┌──────────┐        │
-│        │  QR 200  │        │  白底容器，圆角 18，内边距 12
-│        └──────────┘        │
-│                            │
-│   ● 二维码有效期 180 秒      │  labelMedium
-│   [刷新二维码] (TextButton)  │  仅过期/失败时出现
-└────────────────────────────┘
+┌────────────────────────────────────────────────────────────────┐
+│                                                        ✕      │
+│        ┌──────────────┐        密码登录 │ 短信登录            │
+│        │  QR 160×160  │       ┌──────────────────────────────┐ │
+│        └──────────────┘       │ 账号  请输入账号              │ │
+│     使用手机 哔哩哔哩客户端     ├──────────────────────────────┤ │
+│          扫码登录              │ 密码  请输入密码  👁 忘记密码？│ │
+│         或扫码立即下载          └──────────────────────────────┘ │
+│                              [没有账号立即注册] [     登录    ] │
+│                     未注册过哔哩哔哩的手机号，我们将自动帮你注册账号 │
+│                           登录即代表你同意 用户协议 与 隐私政策    │
+└────────────────────────────────────────────────────────────────┘
 ```
-- 二维码使用 `qr_flutter`，前景 `qrDarkModule`，容器白底保证静区。
-- 状态覆盖层（半透明白 `@85%`）置于二维码之上：已扫描（「在手机上确认」+ `check_circle` 成功色）、已过期（「二维码已过期」+ 刷新按钮）、登录成功（`success` 图标 + 「登录成功」）。
-- 桌面：居中 `Dialog`，宽 420；移动：底部 Sheet。
-- 轮询中在面板底部显示 2px 线性进度，不用全屏遮罩。
+
+- 二维码使用 `qr_flutter`，前景 `qrDarkModule`，白底静区；加载 / 已扫码 / 失效覆盖层与刷新沿用既有行为。
+- 页签 `密码登录 / 短信登录`：18px，激活色 `#00A1D6`，未激活 `onSurfaceVariant`；不使用第三方式 SSO（不显示微信 / 微博 / QQ 登录）。
+- 输入区为 1px 描边圆角 8 分组，行高 44、左右内边距 20：密码页签「账号 / 密码」，密码框带显示 / 隐藏按钮与「忘记密码？」；短信页签「手机号 / 验证码」，验证码右侧为「获取验证码」及 60 秒倒计时。
+- 底部 `没有账号立即注册`（描边）与 `登录`（`#00A1D6` 实底）等高并排；字段为空或提交中时禁用登录；错误文案显示在输入框下方。
+- 协议文案在面板下方居中：「用户协议」「隐私政策」以及「哔哩哔哩客户端 / 扫码立即下载」通过 `platform/external_url_launcher.dart` 打开 B 站官方页面（Android 使用 Intent，桌面使用系统浏览器）。
+- 登录触发方式：
+  - 扫码轮询。
+  - 密码登录：App 登录接口 + RSA 加密密码，成功后写入 Cookie。
+  - 短信登录：申请 B 站 `/x/passport-login/captcha` 参数，打开本地验证页加载 B 站同款极验脚本（`static.geetest.com/static/js/gt.0.4.9.js`），用户在浏览器完成验证后结果回传本机服务，再携带 `token / challenge / validate / seccode` 调用短信发送与登录接口。
+- 成功后停留 600ms 并 SnackBar「已登录 · {用户名}」。
 
 ### 5.8 状态反馈
 
@@ -200,7 +211,7 @@ M3 表面使用约定：
 ### 6.1 登录
 入口：搜索/收藏夹需要登录时、设置页「账号」分组。不自动弹出。
 
-桌面弹窗（`Dialog` 420px）/ 移动 Sheet，内容按 5.7。流程：打开即请求二维码 → 每 2–3 秒轮询 → 状态 未扫描 / 已扫描 / 已过期 / 成功。成功后面板停留 600ms 展示成功态再关闭，并通过 SnackBar「已登录 · {用户名}」反馈。关闭面板即停止轮询。
+桌面与移动端统一使用 5.7 登录面板（复刻 B 站官网）：打开即启动二维码轮询；右侧可切换密码登录 / 短信登录；成功后停留 600ms 关闭面板并通过 SnackBar「已登录 · {用户名}」反馈；关闭面板即停止轮询。
 
 ### 6.2 搜索页
 ```
@@ -218,21 +229,16 @@ M3 表面使用约定：
 ### 6.3 视频详情页
 ```
 ← 返回   标题（titleLarge，最多 2 行）
-┌ 封面 16:9 ─────────────┐  UP 主头像 32 + 名称（可点击，阶段 2 仅展示）
-│                        │  播放 · 弹幕 · 发布时间（bodySmall）
-└────────────────────────┘  [▶ 立即播放]  [＋ 加入队列]   ← 阶段 3 前禁用并 tooltip「播放器将在第 3 阶段接入」
-简介（最多 3 行，可展开）
-分 P 列表（若多 P，标题「分 P」+ 列表项）
+┌ 封面 16:9 ─────────────┐  UP 主头像 32 + 名称
+│                        │  播放 · 时长
+└────────────────────────┘  [加入收藏夹]
+简介（最多 5 行）
+分 P 选择（若多 P）
 ─────────────────────────────────────────────
-音频流            [刷新]
-┌ 列表项：音质名称（titleSmall）  编码 · 码率 · 大小（bodySmall）   ○ 单选 ┐
-│ 30280 Dolby · 192 kbps                                   ●      │
-│ 30216 Hi-Res · 51 kbps                                   ○      │
-└──────────────────────────────────────────────────────────────────┘
-下载（阶段 4）：选择音质后显示
+音频播放   默认选择最佳音质 · Hi-Res 无损   [加入队列] [下载] [立即播放]
 ```
-- 音频流按音质从高到低排序，默认选中第一项；单选用 `RadioListTile`，选中项标题 `primary`。
-- 加载失败时音频流区域显示错误态 + 「重试」，不影响上方信息展示。
+- 不提供音频流列表与单选，默认使用最佳音质；音质在底部播放栏（桌面）或移动全屏播放页通过下拉框切换。
+- 没有可用音频流时展示明确说明，不显示播放操作。
 - 桌面详情页替换内容区（保留侧边栏与播放栏）；移动端作为根导航 push，带返回键。
 
 ## 7. 实现约定
@@ -251,20 +257,21 @@ M3 表面使用约定：
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│ [封面48] 标题 / UP 主   1:23 ─────●────────────  -2:37   ⇄  ⏮  (⏸)  ⏭  ↻  🔊───●  1x  ☰³ │
+│ [封面48] 标题 / UP 主   1:23 ─────●────────────  -2:37   [⇄|↻|↻¹] ⏮ (⏸) ⏭ 192K ▾ 🔊──● 1x ☰³ │
 └────────────────────────────────────────────────────────────────────────────────────┘
-   ← 可点击，打开全屏播放页 →    ← 进度条（拖动区高 44） →       ← 控制 →      ← 音量 →  倍速 队列
+   ← 可点击，打开全屏播放页 →    ← 进度条（拖动区高 44） →      ← 三态选择/控制/音质 → 音量 倍速 队列
 ```
 
 | 区域 | 规格 |
 |---|---|
 | 封面 | `coverSm` 48，圆角 10，`PlayerCover` 统一处理加载/失败占位 |
-| 标题 / UP 主 | `titleSmall` / `bodySmall onSurfaceVariant`，各单行省略，最大宽 260；**封面与文字整体为一个可点击区域**，悬停 `hover` 叠层，圆角 14 |
+| 标题 / UP 主 | `titleSmall` / `bodySmall onSurfaceVariant`，各单行省略，桌面最大宽 220；**封面与文字整体为一个可点击区域**，悬停 `hover` 叠层，圆角 14 |
 | 进度条 | `PlayerProgress`，轨道 4px，默认不显示圆点，悬停/拖动时圆点 14px 淡入；两侧时间 `labelSmall` 等宽数字，右侧显示**总时长**（不是剩余时间，与 B 站/网易云一致） |
+| 三态播放顺序 | `PlayerPlaybackModeSelector`：随机 / 列表循环 / 单曲循环在同一组内三选一；再次点击选中项回到顺序播放。激活图标 `accent` + `accentSoft` 底 |
 | 上一首 / 下一首 | 图标 24，点击区 44 |
 | 播放键 | 48 实心圆，`primary` 底；加载中保持底色 @70% 并以 18px 环形进度替换图标，尺寸不变 |
-| 随机 / 循环 | 图标 20；激活态图标变 `accent`，循环模式 tooltip 分别为「循环：关 / 列表 / 单曲」 |
-| 音量 | 静音键 + 96px 滑杆（已主题化 `sliderTheme`：轨道 4、圆点 6、无气泡） |
+| 音质 | `PlayerQualitySelector` 从全屏详情页移入底部播放栏（仅非本地曲目、宽度 ≥ 760），点击展开全部可用音质 |
+| 音量 | 静音键 + 桌面播放栏 80px 滑杆（全屏页 96 / 160；已主题化 `sliderTheme`：轨道 4、圆点 6、无气泡） |
 | 倍速 | 文字按钮，`labelMedium` 等宽；非 1x 时显示如 `1.5x` 并用 `accent` |
 | 队列 | `queue_music` 图标 + 右上角 `accent` 角标显示数量（>99 显示 99+） |
 
@@ -272,9 +279,9 @@ M3 表面使用约定：
 
 | 宽度 | 变化 |
 |---|---|
-| ≥ 1040 | 完整布局：内嵌进度条 + 两侧时间 + 音量滑杆 |
-| ≥ 760 | 隐藏音量滑杆与时间文字，进度条占满中部；倍速、队列保留 |
-| < 760 | 进度条收为播放栏**顶部 2px 细线**（不可拖动），仅保留 封面/标题 · 随机 上一首 播放 下一首 循环 队列 |
+| ≥ 1040 | 完整布局：内嵌进度条 + 两侧时间 + 音质选择器 + 音量滑杆 |
+| ≥ 760 | 隐藏音量滑杆与时间文字，进度条占满中部；三态播放顺序 / 音质选择器 / 倍速 / 队列保留 |
+| < 760 | 进度条收为播放栏**顶部 2px 细线**（不可拖动），仅保留 封面/标题 · 三态播放顺序 上一首 播放 下一首 队列 |
 
 空闲态（无曲目）：标题「未在播放」+ 说明「从搜索或视频详情中选择音频开始播放」，封面为 `music_note` 占位，播放键置灰，其余按钮禁用；点击封面/标题无响应。
 
@@ -285,30 +292,23 @@ M3 表面使用约定：
 ```
 宽屏（≥ 840）                               紧凑（< 840）
 ┌──────────────────────────────────┐        ┌──────────────────┐
-│  ‹ 收起                     ⋯    │        │  ‹               │
+│  ⌄ 收起                     ▣    │        │  ‹ 返回           │
 │                                  │        │   ┌──────────┐   │
-│   ┌──────────┐   标题（titleLarge）│        │   │          │   │
-│   │          │   UP 主             │        │   │  封面     │   │
-│   │  封面    │                     │        │   │ (宽度-64) │   │
-│   │  ≤320    │   1:23 ─────●──────│        │   └──────────┘   │
-│   │          │   已缓冲 · 192K     │        │   标题（titleLarge）
-│   └──────────┘                     │        │   UP 主            │
-│                                  │        │                   │
-│        ⇄   ⏮   (⏸64)   ⏭   ↻     │        │ 1:23 ───●─── 3:45│
-│   🔊───●   1x   ☰ 队列 (3)        │        │  ⇄  ⏮  (⏸56) ⏭  ↻ │
-└──────────────────────────────────┘        │  🔊──●  1x  ☰ (3) │
-                                            └──────────────────┘
+│   ┌──────────┐   标题（titleLarge）│        │   │  封面     │   │
+│   │          │   UP 主             │        │   └──────────┘   │
+│   │  封面    │                     │        │   标题（titleLarge）
+│   │  ≤320    │   ┌ 只读 B 站评论区 ┐ │        │   UP 主 · 192K ▾  │
+│   │          │   │ 用户 · 内容      │ │        │ 1:23 ───●── 3:45│
+│   └──────────┘   │ 加载更多评论     │ │        │  ⏮ (⏸) ⏭  …   │
+│                  └────────────────┘ │        │ 只读 B 站评论区    │
+└──────────────────────────────────┘        └──────────────────┘
 ```
 
-- **背景**：实底 `scaffold` 色。唯一允许的「氛围」是封面下方一层极淡的投影（`shadowHigh` 仅作用于封面，深色主题下不透明度降至 6%），让封面浮起即可。**不做**封面高斯模糊铺底、**不做**双色渐变。
-- **封面**：正方形，宽屏 320 / 紧凑 `min(宽度 − 64, 360)`，圆角 18；下方 24 留白（紧凑）/ 右侧 40 留白（宽屏）。
-- **文字**：标题 `titleLarge`，最多 2 行；UP 主 `bodyMedium onSurfaceVariant`；音质标识以 `labelMedium` 跟在 UP 主之后（如「某UP 主 · 192K」），不单独做胶囊。
-- **进度条**：全屏页圆点**常显**；两端时间 `bodySmall` 等宽；缓冲段颜色 `progressBuffered`。
-- **主控制**：一行居中，顺序 随机 · 上一首 · 播放(64/56) · 下一首 · 循环；图标 24，点击区 48。
-- **次级控制**：底部一行：音量（紧凑 96 / 宽屏 160）· 倍速 · 「队列」文字按钮带数量。
-- **顶栏**：左侧「收起」（`expand_more` / 移动端 `arrow_back`），右侧溢出菜单留给阶段 4（下载）。
-- **错误态**：封面区域不变，标题下方替换为 `error_outline` + 可读文案 + 「重试」`FilledButton.tonal`；控制行仅保留上一首/下一首（可跳过坏曲目）。
-- **过渡**（见 8.6）：封面从播放栏位置放大到位（`Hero`），其余内容 360ms 内自下而上 16px 位移淡入，按 封面 → 标题 → 进度 → 控制 分 4 段错开 40ms。
+- **宽屏歌曲详情页**：保留封面、标题 / UP 主、错误重试与顶栏；移除了进度、主控制、音量 / 倍速 / 队列与音质选择器，右侧内容改为**只读 B 站评论区**（`VideoCommentsPanel`，`/x/v2/reply` 分页加载，不提供点赞 / 回复 / 输入）。所有播放控制统一放在底部播放栏，避免重复。
+- **移动全屏页**：保留封面、标题、音质下拉、进度、播放控制与次级控制（底部紧凑播放栏无法容纳全部控制），并在页面下方展示只读评论区。
+- **顶栏**：左侧「收起」（桌面 `expand_more`，标题栏外点击侧边导航时也会收起详情页），右侧「迷你播放器」。
+- **错误态**：标题下显示 `error_outline` + 可读文案 + 「重试」`FilledButton.tonal`；桌面端仍可浏览评论区。
+- **封面、文字、过渡**：封面正方形（宽屏 320 / 紧凑 `min(宽度−64, 360)`），圆角 18；标题 `titleLarge` 最多 2 行，UP 主 `bodyMedium onSurfaceVariant`；进入过渡仍为封面 `Hero` + 分段淡入。
 
 ### 8.3 播放队列面板
 
@@ -330,24 +330,23 @@ M3 表面使用约定：
 - 列表项高 64–72，圆角 14，悬停 `hover`；**移除按钮默认隐藏**，悬停/长按时显示；当前曲目的移除按钮禁用（tooltip「正在播放」）。
 - 「清空」为 `TextButton`，队列 ≤ 1 时禁用；点击后直接清空，用 SnackBar「已清空队列」+ 「撤销」（若控制器支持）。
 - 来源标识：在 UP 主后以 `bodySmall` 显示音质（`AudioStream.qualityLabel`，如 `192K` / `Hi-Res 无损`），不做胶囊，避免与详情页的「推荐」标签混淆。
-- 空态：「队列是空的 / 在视频详情页选择音频流后点「加入队列」」，图标 `queue_music`。
+- 空态：「队列是空的 / 在视频详情页点「加入队列」」，图标 `queue_music`。
 - 自动滚动到当前曲目（`Scrollable.ensureVisible`，200ms）。
 
 ### 8.4 视频详情页播放操作
 
-与阶段 2 已有的 `_AudioStreamTile` 列表衔接：
-
-- **单选**：流卡片右侧增加 `Radio`（不改卡片布局，把原右侧的「FLAC/Dolby/AAC」来源胶囊移到第二行文字末尾）。选中项卡片描边变 `primary`、音质名称 `primary`；默认选中第一项（推荐）。
-- **操作按钮**：放在音频流区块标题右侧，紧跟「N 条」计数之后：
+简化为默认最佳音质的播放入口，不再展示音频流选择列表：
 
 ```
-音频流   按接口实际返回的音质排序…          [N 条]  [＋ 加入队列]  [▶ 立即播放]
+音频播放   默认选择最佳音质 · Hi-Res 无损     [＋ 加入队列]  [下载]  [▶ 立即播放]
 ```
 
-  「立即播放」`FilledButton.icon`（主操作），「加入队列」`OutlinedButton.icon`。两者高 44，间距 12。
-- **行为**：「立即播放」清空当前队列并以所选流为当前曲目播放；「加入队列」追加到队尾，不清空。均需先刷新 playurl（地址可能已过期），按钮内显示 18px 进度，完成后 SnackBar「已加入队列」。
-- **禁用条件**：流列表为空 / 未登录且需要登录 / 正在解析。禁用时 tooltip 说明原因，不再显示「第 3 阶段接入」。
-- 底部说明文案改为：「音频流地址有效期约 2 小时，过期后会自动重新解析。」
+- 详情页不提供音质选择，统一使用接口返回的最佳音质（按音质优先级排序后的第一条），收藏 / 歌单同样使用最佳音质。
+- 「立即播放」`FilledButton.icon`（主操作），「加入队列」「下载」`OutlinedButton.icon`，两者高 44，间距 12。
+- 行为：「立即播放」清空当前队列并播放最佳音质；「加入队列」追加到队尾，不清空。
+- 音质切换放在底部播放栏的音质下拉框中（移动端紧凑播放条放不下，保留在移动全屏播放页），切换后保持当前播放进度，不再放到视频详情页。
+- 禁用条件：没有可用音频流 / 正在解析。无可用流时展示说明卡片，不显示操作按钮。
+- 底部说明文案：「默认选择最佳音质，播放后可在底部播放栏切换音质（桌面端）。音频流地址有效期约 2 小时，过期后会自动重新解析。」
 
 ### 8.5 状态反馈
 
@@ -384,7 +383,9 @@ M3 表面使用约定：
 | `PlayerProgress` | `player_progress.dart` | `position`, `duration`, `buffered`, `onSeek?`（松手）, `onDrag?`（拖动中）, `thumbAlwaysVisible` |
 | `PlayerPlayButton` | `player_controls.dart` | `playing`, `loading`, `onPressed?`, `size` |
 | `PlayerIconButton` | 同上 | `tooltip`, `icon`, `onPressed?`, `selected`, `iconSize` |
-| `PlayerRepeatButton` / `PlayerShuffleButton` | 同上 | `mode: PlayerRepeatMode{off,all,one}` / `shuffle: bool`, `onPressed?` |
+| `PlayerRepeatButton` / `PlayerShuffleButton` | 同上 | `mode: PlayerRepeatMode{off,all,one}` / `shuffle: bool`, `onPressed?`（移动全屏页使用） |
+| `PlayerPlaybackModeSelector` | 同上 | `shuffle`, `repeat`, `onChanged?`（底部播放栏随机 / 列表循环 / 单曲循环三态选择） |
+| `PlayerQualitySelector` | 同上 | `label`, `streams`, `selectedStreamId?`, `selectedSource?`, `onSelected?`（底部播放栏的音质下拉框） |
 | `PlayerSpeedButton` | 同上 | `speed`, `onChanged?`, `onPressed?`（覆盖为自定义菜单） |
 | `PlayerVolumeControl` | 同上 | `volume`, `muted`, `onChanged?`, `onToggleMute?`, `width` |
 | `PlayerBar` | `player_bar.dart` | 见下 |
@@ -399,36 +400,40 @@ PlayerBar(
   position: state.position, duration: state.duration, buffered: state.buffered,
   volume: state.volume, muted: state.isMuted, speed: state.speed,
   shuffle: state.shuffle, repeat: state.repeat, queueCount: state.queue.length,
+  qualityLabel: ..., qualityStreams: ..., selectedStreamId: ...,
+  selectedSource: ..., onStreamSelected: ...,
   onTogglePlay: ..., onPrevious: ..., onNext: ..., onSeek: ...,
   onVolumeChanged: ..., onToggleMute: ..., onSpeedChanged: ...,
-  onToggleShuffle: ..., onCycleRepeat: ..., onOpenQueue: ..., onOpenFullscreen: ...,
+  onPlaybackModeChanged: ..., onOpenQueue: ..., onOpenFullscreen: ...,
 )
 ```
 
 所有回调可空，为 null 时对应按钮自动禁用；`title == null` 时所有控制禁用。
 
-**新增 tokens**：`coverXl 320`、`playerPlaySize 48`、`playerPlaySizeLg 64`、`playerBarHeightCompact 64`、`playerProgressHeight 4`、`playerProgressThin 2`、`playerProgressThumb 14`、`playerVolumeWidth 96`、`queuePanelWidth 360`、`queueSheetHeightFactor 0.7`、`playerBarWide 1040`、`playerBarMedium 760`、`playbackSpeeds`。**新增颜色**：`coverScrim`（`#000@45%`，封面遮罩）、`progressBuffered`（缓冲段轨道色）。
+**新增 tokens**：`coverXl 320`、`playerPlaySize 48`、`playerPlaySizeLg 64`、`playerBarHeightCompact 64`、`playerProgressHeight 4`、`playerProgressThin 2`、`playerProgressThumb 14`、`playerVolumeWidth 96`、`playerBarVolumeWidth 80`、`queuePanelWidth 360`、`queueSheetHeightFactor 0.7`、`playerBarWide 1040`、`playerBarMedium 760`、`playbackSpeeds`。**新增颜色**：`coverScrim`（`#000@45%`，封面遮罩）、`progressBuffered`（缓冲段轨道色）。
 
 ### 8.8 状态接入约定
 
 | 文件 | 职责 |
 |---|---|
 | `player_binding.dart` | `PlayerBinding`：把 `PlayerState` + `PlaybackCoordinator` 映射为可空回调；`PlaybackRepeatMode` ↔ `PlayerRepeatMode` 的唯一转换点；`watchPlayerBinding(ref)` 以流状态优先、控制器同步快照兜底 |
-| `now_playing_page.dart` | `NowPlayingView`：全屏播放页内容，桌面由外壳 Stack 覆盖、移动由根路由 push 复用 |
+| `now_playing_page.dart` | `NowPlayingView`：全屏播放页内容，桌面由外壳 Stack 覆盖、移动由根路由 push 复用；桌面端右侧为只读 B 站评论区 |
+| `video_comments_panel.dart` | `VideoCommentsPanel`：只读 B 站评论区，分页加载评论与楼中楼预览 |
 | `queue_panel.dart` | `QueuePanelBody` + `openQueueSheet(context)`：队列面板内容与移动端 Sheet |
 
 - 没有独立静音状态：`volume <= 0` 视为静音，`onToggleMute` 在 0 与 1 之间切换。
 - 错误 / 播放完毕提示通过外壳内的 `ref.listen(playerStateProvider)` 触发，不使用全局状态；桌面端 SnackBar 预留 `playerBarHeight + 12` 的底部边距，避免遮挡播放栏。
 - `PlayerProgress` 在总时长未知时**不使用**无限进度动画（改用静态轨道），避免测试与减少动效场景下出现永不结束的动画。
 
-## 9. 阶段 4–6 页面与平台界面
+## 9. 曲库与平台界面
 
-- **收藏夹 / 历史 / 歌单顶部切换**：使用 `SegmentedButton` 放在页面标题下方（本地收藏 / Bilibili 收藏夹、最近播放 / Bilibili 历史、本地歌单 / 稍后再看）；宽度受限时保持两项不换行，图标 18px。
-- **曲库列表项（`LibraryListTile`）**：封面 96×54（本地音乐 / 歌单无封面时使用 48×48 图标容器），圆角 8；标题 `titleSmall`（最多 2 行），副标题 `bodySmall onSurfaceVariant`（作者 · 音质 · 时长 / 进度）；行内左右 8、上下 8，尾部为 `PopupMenuButton`（`more_vert`，tooltip「更多操作」）。
-- **列表操作**：每个列表区块顶部使用 `Wrap` 放置「播放全部」「全部加入队列」等 `FilledButton.tonal` / `OutlinedButton`；危险操作（删除歌单、清空记录）必须二次确认。
+- **收藏夹 / 历史顶部切换**：收藏夹页仅展示设置中开启的收藏夹，顶部提供「覆盖播放队列」一键用整个收藏夹替换当前播放队列；历史页使用 `SegmentedButton` 切换「最近播放 / Bilibili 历史」，宽度受限时保持两项不换行，图标 18px。Bilibili 收藏夹即歌单，不再提供本地收藏、本地歌单与稍后再看。
+- **曲库列表项（`LibraryListTile`）**：封面 96×54（本地音乐 / 无封面时使用 48×48 图标容器），圆角 8；标题 `titleSmall`（最多 2 行），副标题 `bodySmall onSurfaceVariant`（作者 · 音质 · 时长 / 进度）；行内左右 8、上下 8，尾部为 `PopupMenuButton`（`more_vert`，tooltip「更多操作」）。
+- **列表操作**：每个列表区块顶部使用 `Wrap` 放置「播放全部」等 `FilledButton.tonal` / `OutlinedButton`；危险操作（清空记录、删除任务）必须二次确认。
 - **分页**：列表底部使用 22px 线性加载指示；错误时显示「加载失败」+「重试」文字按钮，不改变上方已加载内容。
 - **下载任务卡**：`Card`（1px 描边）内 72×42 缩略图 + 标题 / 状态 / 大小 + 任务操作图标（暂停 / 继续 / 重试 / 删除，全部带 tooltip），下方 4px `LinearProgressIndicator`；完成后右侧显示「播放」按钮。
-- **歌单详情**：页头返回按钮 + 溢出菜单（重命名 / 删除）；空态引导去搜索视频。
+- **导航与首页**：桌面侧边栏显示全部 6 个入口（首页 / 搜索 / 收藏夹 / 历史 / 下载 / 设置）；点击侧边导航会收起歌曲详情页 / 队列覆盖层并进入对应页面。移动底栏显示 5 个主要入口（首页 / 搜索 / 收藏夹 / 下载 / 设置），首页提供「历史」入口与使用提示，不再重复铺全部模块卡片。
+- **收藏夹展示设置**：设置页登录后列出全部 Bilibili 收藏夹，使用 `SwitchListTile` 控制是否在主界面作为歌单展示；选择持久化到 SharedPreferences（`settings.hidden_favorite_folders`）。
 - **Mini Player**：桌面端 420×200 小窗口，`Scaffold` 实底 `surface`；单行封面 50 + 标题 / 作者 + 右上「恢复完整窗口」；中部全宽进度条（可拖动）；底部居中 上一首 / 播放 40 / 下一首。不显示侧边栏与底部导航。
 - **桌面设置**：设置页新增「桌面」分组（仅 Linux / Windows），包含「关闭窗口时最小化到托盘」「桌面通知」两个 `SwitchListTile`。
 - **Android 通知**：使用 `drawable/ic_stat_music` 白色矢量通知图标；应用图标为强调色圆角底 + 白色波形。

@@ -1,6 +1,7 @@
 import '../../core/constants/bilibili_constants.dart';
 import '../../core/network/bilibili_api_client.dart';
 import '../../core/network/bilibili_exception.dart';
+import '../models/video_comment.dart';
 import '../models/video_detail.dart';
 import '../models/video_search_result.dart';
 
@@ -22,6 +23,35 @@ class VideoApi {
       throw const BilibiliParseException('搜索接口返回格式异常');
     }
     return VideoSearchResult.fromData(Map<String, dynamic>.from(data));
+  }
+
+  /// 获取视频评论（公开接口，只读浏览，按页码分页）。
+  Future<VideoCommentsPage> fetchVideoComments({
+    required int aid,
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    if (aid <= 0) {
+      throw const BilibiliApiException('缺少有效的 AV 号');
+    }
+    final data = await _client.getData(
+      '${BilibiliConstants.apiBase}/x/v2/reply',
+      query: {
+        'type': 1,
+        'oid': aid,
+        'sort': 2,
+        'pn': page,
+        'ps': pageSize,
+      },
+    );
+    if (data is! Map) {
+      throw const BilibiliParseException('评论接口返回格式异常');
+    }
+    return VideoCommentsPage.fromData(
+      Map<String, dynamic>.from(data),
+      page: page,
+      pageSize: pageSize,
+    );
   }
 
   /// 获取视频详情，支持 bvid 或 aid。

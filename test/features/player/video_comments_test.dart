@@ -1,0 +1,128 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:musplay/core/network/bilibili_api_client.dart';
+import 'package:musplay/core/network/network_providers.dart';
+import 'package:musplay/core/storage/secure_store.dart';
+import 'package:musplay/features/player/presentation/widgets/video_comments_panel.dart';
+
+ResponseBody _json(Map<String, dynamic> body) => ResponseBody.fromString(
+  jsonEncode(body),
+  200,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
+
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this.handler);
+
+  final ResponseBody Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+void main() {
+  testWidgets('视频评论区只读展示评论、楼中楼预览并支持加载更多', (tester) async {
+    final adapter = _FakeAdapter((options) {
+      final page =
+          int.tryParse('${options.queryParameters['pn'] ?? '1'}') ?? 1;
+      if (page == 1) {
+        return _json({
+          'code': 0,
+          'data': {
+            'page': {'num': 1, 'size': 20, 'count': 21},
+            'replies': [
+              {
+                'rpid': 1001,
+                'ctime': 1700000000,
+                'like': 12,
+                'rcount': 2,
+                'member': {'mid': 42, 'uname': '用户A', 'avatar': ''},
+                'content': {'message': '第一页评论'},
+                'replies': [
+                  {
+                    'rpid': 1002,
+                    'ctime': 1700000100,
+                    'like': 1,
+                    'member': {'mid': 43, 'uname': '用户B'},
+                    'content': {'message': '楼中楼预览'},
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      return _json({
+        'code': 0,
+        'data': {
+          'page': {'num': 2, 'size': 20, 'count': 21},
+          'replies': [
+            {
+              'rpid': 1003,
+              'ctime': 1700000200,
+              'like': 3,
+              'member': {'mid': 44, 'uname': '用户C'},
+              'content': {'message': '第二页评论'},
+            },
+          ],
+        },
+      });
+    });
+
+    final container = ProviderContainer(
+      overrides: [
+        secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+        dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 600,
+                height: 480,
+                child: VideoCommentsPanel(aid: 170001),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('B 站评论区'), findsOneWidget);
+    expect(find.text('仅浏览'), findsOneWidget);
+    expect(find.text('共 21 条'), findsOneWidget);
+    expect(find.text('用户A'), findsOneWidget);
+    expect(find.text('第一页评论'), findsOneWidget);
+    expect(find.text('楼中楼预览'), findsOneWidget);
+    expect(find.text('加载更多评论'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+
+    await tester.tap(find.text('加载更多评论'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('第二页评论'), findsOneWidget);
+    expect(find.text('加载更多评论'), findsNothing);
+  });
+}

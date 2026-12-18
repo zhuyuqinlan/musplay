@@ -1,22 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/core/network/bilibili_api_client.dart';
-import 'package:musplay/features/history/presentation/history_page.dart';
 import 'package:musplay/core/network/network_providers.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
-import 'package:musplay/data/models/audio_stream.dart';
-import 'package:musplay/data/models/local_library.dart';
 import 'package:musplay/features/download/presentation/downloads_page.dart';
+import 'package:musplay/features/favorites/application/favorite_visibility_controller.dart';
 import 'package:musplay/features/favorites/presentation/favorites_page.dart';
+import 'package:musplay/features/history/presentation/history_page.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
-import 'package:musplay/features/playlist/application/local_library_controller.dart';
-import 'package:musplay/features/playlist/presentation/playlists_page.dart';
+import 'package:musplay/features/settings/presentation/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_playback.dart';
@@ -93,49 +92,13 @@ Future<ProviderContainer> _pumpPage(
   return container;
 }
 
-StoredTrack _track(String id, String title) => StoredTrack(
-  id: id,
-  title: title,
-  author: '测试 UP 主',
-  coverUrl: '',
-  bvid: 'BV1xx411c7mD',
-  aid: 1,
-  cid: 2,
-  durationMs: 200000,
-  preferredSource: AudioSource.dash,
-  preferredQualityLabel: '192K',
-);
-
 void main() {
-  testWidgets('本地歌单创建、打开与空态', (tester) async {
-    await _pumpPage(tester, const PlaylistsPage());
-    expect(find.text('还没有本地歌单'), findsOneWidget);
-
-    await tester.tap(find.text('新建歌单').first);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '通勤路上');
-    await tester.tap(find.widgetWithText(FilledButton, '确定'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('通勤路上'), findsOneWidget);
-    await tester.tap(find.text('通勤路上'));
-    await tester.pumpAndSettle();
-    expect(find.text('歌单里还没有曲目'), findsOneWidget);
-  });
-
-  testWidgets('本地收藏展示并支持播放全部', (tester) async {
-    final container = await _pumpPage(tester, const FavoritesPage());
-    await tester
-        .runAsync(() async {
-          await container
-              .read(localLibraryControllerProvider.notifier)
-              .toggleFavorite(_track('a', '本地收藏曲目'));
-        });
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('本地收藏'));
-    await tester.pumpAndSettle();
-    expect(find.text('本地收藏曲目'), findsOneWidget);
-    expect(find.text('播放全部'), findsOneWidget);
+  testWidgets('收藏夹页不再展示本地收藏与稍后再看', (tester) async {
+    await _pumpPage(tester, const FavoritesPage());
+    expect(find.text('收藏夹'), findsWidgets);
+    expect(find.text('本地收藏'), findsNothing);
+    expect(find.text('稍后再看'), findsNothing);
+    expect(find.text('登录后查看 Bilibili 收藏夹'), findsOneWidget);
   });
 
   testWidgets('下载页展示空任务与本地音乐入口', (tester) async {
@@ -146,7 +109,7 @@ void main() {
     expect(find.text('导入本地音频'), findsWidgets);
   });
 
-  testWidgets('已登录时收藏夹、稍后再看与 Bilibili 历史加载展示', (tester) async {
+  testWidgets('已登录时收藏夹与 Bilibili 历史加载展示', (tester) async {
     final secureStore = MemoryKeyValueStore();
     await secureStore.write(
       'bilibili.cookies',
@@ -180,11 +143,7 @@ void main() {
           'code': 0,
           'data': {
             'list': [
-              {
-                'id': 100,
-                'title': '默认收藏夹',
-                'media_count': 1,
-              },
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 1},
             ],
           },
         });
@@ -202,22 +161,6 @@ void main() {
                 'title': '收藏的视频',
                 'duration': 242,
                 'upper': {'mid': 1, 'name': 'UP 主'},
-              },
-            ],
-          },
-        });
-      }
-      if (path == '/x/v2/history/toview') {
-        return _json({
-          'code': 0,
-          'data': {
-            'list': [
-              {
-                'aid': 170002,
-                'title': '稍后再看的视频',
-                'duration': 100,
-                'bvid': 'BV1xx411c7mD',
-                'owner': {'name': 'UP 主'},
               },
             ],
           },
@@ -268,15 +211,368 @@ void main() {
     await tester.tap(find.text('Bilibili 历史'));
     await tester.pumpAndSettle();
     expect(find.text('历史视频'), findsOneWidget);
+  });
+
+  testWidgets('设置页列出收藏夹并可隐藏部分收藏夹', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 1},
+              {'id': 200, 'title': '隐藏收藏夹', 'media_count': 2},
+            ],
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    final container = await _pumpPage(
+      tester,
+      const SettingsPage(),
+      secureStore: secureStore,
+      dio: createBilibiliDio(adapter: adapter),
+    );
+    expect(find.text('主界面收藏夹'), findsOneWidget);
+    expect(find.text('默认收藏夹'), findsOneWidget);
+    expect(find.text('隐藏收藏夹'), findsOneWidget);
+
+    await tester.tap(find.text('隐藏收藏夹'));
+    await tester.pumpAndSettle();
+    final preferences = container.read(sharedPreferencesProvider);
+    expect(preferences.getStringList('settings.hidden_favorite_folders'), [
+      '200',
+    ]);
+    expect(container.read(favoriteVisibilityProvider), contains(200));
+  });
+
+  testWidgets('主界面只展示未被隐藏的收藏夹', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 1},
+              {'id': 200, 'title': '隐藏收藏夹', 'media_count': 2},
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/list') {
+        return _json({
+          'code': 0,
+          'data': {
+            'info': {'title': '默认收藏夹'},
+            'has_more': false,
+            'medias': [
+              {
+                'aid': 170001,
+                'bvid': 'BV1xx411c7mD',
+                'title': '收藏的视频',
+                'duration': 242,
+                'upper': {'mid': 1, 'name': 'UP 主'},
+              },
+            ],
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
 
     await _pumpPage(
       tester,
-      const PlaylistsPage(),
+      const FavoritesPage(),
       secureStore: secureStore,
-      dio: dio,
+      dio: createBilibiliDio(adapter: adapter),
+      initial: {
+        'settings.hidden_favorite_folders': ['200'],
+      },
     );
-    await tester.tap(find.text('稍后再看'));
+    expect(find.textContaining('默认收藏夹'), findsOneWidget);
+    expect(find.textContaining('隐藏收藏夹'), findsNothing);
+    expect(find.text('收藏的视频'), findsOneWidget);
+  });
+
+  testWidgets('全部收藏夹被隐藏时不加载隐藏收藏夹内容', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    var itemsRequested = false;
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 1},
+              {'id': 200, 'title': '隐藏收藏夹', 'media_count': 2},
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/list') {
+        itemsRequested = true;
+        return _json({
+          'code': 0,
+          'data': {
+            'info': {'title': '默认收藏夹'},
+            'has_more': false,
+            'medias': const [],
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    await _pumpPage(
+      tester,
+      const FavoritesPage(),
+      secureStore: secureStore,
+      dio: createBilibiliDio(adapter: adapter),
+      initial: {
+        'settings.hidden_favorite_folders': ['100', '200'],
+      },
+    );
+    expect(find.text('没有要展示的收藏夹'), findsOneWidget);
+    expect(itemsRequested, isFalse);
+  });
+
+  testWidgets('收藏夹页一键用整个收藏夹覆盖播放队列', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final requestedPages = <int>[];
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 3},
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/list') {
+        final page =
+            int.tryParse('${options.queryParameters['pn'] ?? '1'}') ?? 1;
+        requestedPages.add(page);
+        if (page == 1) {
+          return _json({
+            'code': 0,
+            'data': {
+              'info': {'title': '默认收藏夹'},
+              'has_more': true,
+              'medias': [
+                {
+                  'aid': 170001,
+                  'bvid': 'BV1xx411c7mA',
+                  'title': '第一首',
+                  'duration': 60,
+                  'upper': {'mid': 1, 'name': 'UP 主'},
+                },
+                {
+                  'aid': 170002,
+                  'bvid': 'BV1xx411c7mB',
+                  'title': '第二首',
+                  'duration': 70,
+                  'upper': {'mid': 1, 'name': 'UP 主'},
+                },
+              ],
+            },
+          });
+        }
+        return _json({
+          'code': 0,
+          'data': {
+            'info': {'title': '默认收藏夹'},
+            'has_more': false,
+            'medias': [
+              {
+                'aid': 170003,
+                'bvid': 'BV1xx411c7mC',
+                'title': '第三首',
+                'duration': 80,
+                'upper': {'mid': 1, 'name': 'UP 主'},
+              },
+            ],
+          },
+        });
+      }
+      if (path == '/x/web-interface/wbi/view') {
+        final bvid = '${options.queryParameters['bvid'] ?? ''}';
+        var aid =
+            int.tryParse('${options.queryParameters['aid'] ?? ''}') ?? 0;
+        var title = '视频';
+        var duration = 60;
+        switch (bvid) {
+          case 'BV1xx411c7mA':
+            aid = 170001;
+            title = '第一首';
+            duration = 60;
+          case 'BV1xx411c7mB':
+            aid = 170002;
+            title = '第二首';
+            duration = 70;
+          case 'BV1xx411c7mC':
+            aid = 170003;
+            title = '第三首';
+            duration = 80;
+        }
+        return _json({
+          'code': 0,
+          'data': {
+            'aid': aid,
+            'bvid': bvid,
+            'cid': 1000 + aid,
+            'title': title,
+            'desc': '',
+            'pic': '',
+            'duration': duration,
+            'owner': {'mid': 1, 'name': 'UP 主', 'face': ''},
+            'stat': {'view': 1},
+            'pages': [
+              {
+                'cid': 1000 + aid,
+                'page': 1,
+                'part': '',
+                'duration': duration,
+              },
+            ],
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    final container = await _pumpPage(
+      tester,
+      const FavoritesPage(),
+      secureStore: secureStore,
+      dio: createBilibiliDio(adapter: adapter),
+    );
+    expect(find.text('覆盖播放队列'), findsOneWidget);
+    expect(find.textContaining('用整个收藏夹替换当前播放队列'), findsOneWidget);
+
+    await tester.tap(find.text('覆盖播放队列'));
     await tester.pumpAndSettle();
-    expect(find.text('稍后再看的视频'), findsOneWidget);
+
+    final coordinator = container.read(playbackCoordinatorProvider);
+    expect(coordinator.state.queue.map((item) => item.title).toList(), [
+      '第一首',
+      '第二首',
+      '第三首',
+    ]);
+    expect(coordinator.state.currentItem?.title, '第一首');
+    expect(requestedPages, [1, 1, 2]);
+    expect(
+      find.textContaining('已用「默认收藏夹」覆盖播放队列 · 3 首'),
+      findsOneWidget,
+    );
   });
 }

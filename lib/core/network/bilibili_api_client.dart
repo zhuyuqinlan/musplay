@@ -80,6 +80,8 @@ class BilibiliApiClient {
   Future<Map<String, dynamic>> postFormRawJson(
     String url, {
     Map<String, dynamic>? data,
+    bool includeCsrf = true,
+    Map<String, String>? headers,
   }) async {
     await cookieStore.ensureLoaded();
     final requestUri = Uri.parse(url);
@@ -87,7 +89,7 @@ class BilibiliApiClient {
     final csrf = cookieStore.valueOf('bili_jct') ?? '';
     final body = <String, dynamic>{
       ...?data,
-      if (csrf.isNotEmpty) 'csrf': csrf,
+      if (includeCsrf && csrf.isNotEmpty) 'csrf': csrf,
     };
 
     try {
@@ -96,7 +98,10 @@ class BilibiliApiClient {
         data: body,
         options: Options(
           contentType: Headers.formUrlEncodedContentType,
-          headers: {if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader},
+          headers: {
+            if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
+            ...?headers,
+          },
         ),
       );
       final setCookies = response.headers.map['set-cookie'];
@@ -118,10 +123,7 @@ class BilibiliApiClient {
   }
 
   /// 发送表单 POST 请求并校验业务 `code`，返回 `data` 字段。
-  Future<dynamic> postFormData(
-    String url, {
-    Map<String, dynamic>? data,
-  }) async {
+  Future<dynamic> postFormData(String url, {Map<String, dynamic>? data}) async {
     final response = await postFormRawJson(url, data: data);
     final code = asInt(response['code']);
     if (code != 0) {

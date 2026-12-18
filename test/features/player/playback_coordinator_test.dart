@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,18 @@ PlaybackItem _item(String id) {
 Future<void> _flush() async {
   await Future<void>.delayed(Duration.zero);
   await Future<void>.delayed(Duration.zero);
+}
+
+class _HangingLoadAudioEngine extends FakeAudioEngine {
+  @override
+  Future<void> load(
+    String url, {
+    Map<String, String> headers = const {},
+  }) {
+    loadedUrls.add(url);
+    loadedHeaders.add(Map<String, String>.from(headers));
+    return Completer<void>().future;
+  }
 }
 
 class _MemoryPositionStore implements PlaybackPositionStore {
@@ -136,6 +149,7 @@ void main() {
         engine: engine,
         resolveStream: (item, {forceRefresh = false}) async =>
             _stream(baseUrl: 'https://cdn.example/bad.m4s'),
+        retryDelay: Duration.zero,
       );
       addTearDown(coordinator.dispose);
 
@@ -145,6 +159,114 @@ void main() {
       expect(coordinator.state.status, PlayerStatus.error);
       expect(coordinator.state.errorMessage, isNotEmpty);
       expect(engine.playCalls, 0);
+    });
+
+    test('网络波动导致候选全部失败时自动重试并恢复播放', () async {
+      final engine = FakeAudioEngine(
+        failingUrls: {'https://cdn.example/bad.m4s'},
+      );
+      var resolveCalls = 0;
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        retryDelay: Duration.zero,
+        resolveStream: (item, {forceRefresh = false}) async {
+          resolveCalls++;
+          if (resolveCalls < 3) {
+            return _stream(baseUrl: 'https://cdn.example/bad.m4s');
+          }
+          return _stream(baseUrl: 'https://cdn.example/good.m4s');
+        },
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+
+      expect(resolveCalls, 3);
+      expect(engine.loadedUrls.last, 'https://cdn.example/good.m4s');
+      expect(engine.playCalls, 1);
+      expect(coordinator.state.status, PlayerStatus.playing);
+    });
+
+    test('加载过程中网络卡死会按超时切换候选而不是一直加载', () async {
+      final engine = _HangingLoadAudioEngine();
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        loadTimeout: const Duration(milliseconds: 5),
+        retryDelay: Duration.zero,
+        maxLoadAttempts: 2,
+        resolveStream: (item, {forceRefresh = false}) async => _stream(
+          baseUrl: 'https://cdn.example/hang.m4s',
+          backups: ['https://cdn.example/hang-backup.m4s'],
+        ),
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+
+      expect(coordinator.state.status, PlayerStatus.error);
+      expect(engine.loadedUrls, [
+        'https://cdn.example/hang.m4s',
+        'https://cdn.example/hang-backup.m4s',
+        'https://cdn.example/hang.m4s',
+        'https://cdn.example/hang-backup.m4s',
+        'https://cdn.example/hang.m4s',
+        'https://cdn.example/hang-backup.m4s',
+      ]);
+      expect(engine.stopCalls, greaterThan(0));
+    });
+
+    test('播放中网络波动会多次自动重试并保持原进度恢复', () async {
+      final engine = FakeAudioEngine(
+        failingUrls: {'https://cdn.example/bad.m4s'},
+      );
+      var resolveCalls = 0;
+      final coordinator = PlaybackCoordinator(
+        engine: engine,
+        retryDelay: Duration.zero,
+        resolveStream: (item, {forceRefresh = false}) async {
+          resolveCalls++;
+          if (forceRefresh && resolveCalls >= 4) {
+            return _stream(baseUrl: 'https://cdn.example/good.m4s');
+          }
+          if (forceRefresh) {
+            return _stream(baseUrl: 'https://cdn.example/bad.m4s');
+          }
+          return _stream(baseUrl: 'https://cdn.example/original.m4s');
+        },
+      );
+      addTearDown(coordinator.dispose);
+
+      await coordinator.playItem(_item('1'));
+      await _flush();
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.ready,
+          playing: true,
+          position: Duration(seconds: 42),
+          duration: Duration(seconds: 200),
+        ),
+      );
+      await _flush();
+
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.error,
+          playing: false,
+          position: Duration(seconds: 42),
+          errorMessage: '网络错误',
+        ),
+      );
+      // 等待 3 次恢复尝试完成（退避为 0，仅需处理微任务）。
+      for (var i = 0; i < 20; i++) {
+        await _flush();
+      }
+
+      expect(resolveCalls, 4);
+      expect(engine.loadedUrls.last, 'https://cdn.example/good.m4s');
+      expect(engine.seeks.last, const Duration(seconds: 42));
+      expect(coordinator.state.status, PlayerStatus.playing);
     });
 
     test('播放中运行时错误会刷新地址并从原位置恢复', () async {
@@ -304,6 +426,120 @@ void main() {
       await coordinator.next();
       await _flush();
       expect(coordinator.state.currentIndex, 0);
+    });
+
+    test('单曲循环在完成后重新加载并可持续循环', () async {
+      await coordinator.playQueue([_item('1'), _item('2')]);
+      await _flush();
+      coordinator.setRepeatMode(PlaybackRepeatMode.one);
+
+      final loadsBefore = engine.loadedUrls.length;
+      final playsBefore = engine.playCalls;
+      for (var round = 0; round < 2; round++) {
+        engine.emit(
+          const AudioEngineState(
+            status: AudioEngineStatus.completed,
+            playing: false,
+            duration: Duration(seconds: 200),
+          ),
+        );
+        await _flush();
+        await _flush();
+        expect(coordinator.state.currentIndex, 0);
+        expect(coordinator.state.currentItem?.id, '1');
+        expect(coordinator.state.status, PlayerStatus.playing);
+        expect(engine.loadedUrls.length, loadsBefore + round + 1);
+        expect(engine.playCalls, playsBefore + round + 1);
+      }
+    });
+
+    test('repeat all 自动播完末尾后重头播放', () async {
+      await coordinator.playQueue([_item('1'), _item('2')]);
+      await _flush();
+      coordinator.setRepeatMode(PlaybackRepeatMode.all);
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 1);
+
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.completed,
+          playing: false,
+          duration: Duration(seconds: 200),
+        ),
+      );
+      await _flush();
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+      expect(coordinator.state.currentItem?.id, '1');
+      expect(coordinator.state.status, PlayerStatus.playing);
+      expect(engine.seeks.last, Duration.zero);
+    });
+
+    test('播放完成后再次播放会重新加载曲目', () async {
+      await coordinator.playQueue([_item('1')]);
+      await _flush();
+      engine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.completed,
+          playing: false,
+          duration: Duration(seconds: 200),
+        ),
+      );
+      await _flush();
+      await _flush();
+      expect(coordinator.state.status, PlayerStatus.completed);
+
+      final loadsBefore = engine.loadedUrls.length;
+      await coordinator.play();
+      await _flush();
+      expect(engine.loadedUrls.length, loadsBefore + 1);
+      expect(coordinator.state.status, PlayerStatus.playing);
+    });
+
+    test('默认同步解析到的最佳音质并支持切换音质保持进度', () async {
+      final localEngine = FakeAudioEngine();
+      final item = PlaybackItem(
+        id: 'quality-track',
+        title: '音质测试',
+        author: 'UP 主',
+        coverUrl: '',
+        bvid: 'BV1',
+        aid: 1,
+        cid: 2,
+        duration: const Duration(seconds: 200),
+      );
+      final best = _stream(
+        baseUrl: 'https://cdn.example/flac.m4s',
+        id: 30251,
+        source: AudioSource.flac,
+      );
+      final lower = _stream(baseUrl: 'https://cdn.example/192.m4s', id: 30280);
+      final local = PlaybackCoordinator(
+        engine: localEngine,
+        resolveStream: (item, {forceRefresh = false}) async {
+          if (item.preferredStreamId == lower.id) return lower;
+          return best;
+        },
+      );
+      addTearDown(local.dispose);
+
+      await local.playItem(item);
+      await _flush();
+      expect(local.state.currentItem?.preferredStreamId, 30251);
+      expect(local.state.currentItem?.qualityLabel, 'Hi-Res 无损');
+      expect(localEngine.loadedUrls.last, 'https://cdn.example/flac.m4s');
+
+      await local.seek(const Duration(seconds: 42));
+      await _flush();
+      await local.setPreferredStream(lower);
+      await _flush();
+
+      expect(local.state.currentItem?.preferredStreamId, 30280);
+      expect(local.state.currentItem?.qualityLabel, '192K');
+      expect(localEngine.loadedUrls.last, 'https://cdn.example/192.m4s');
+      expect(local.state.position, const Duration(seconds: 42));
+      expect(local.state.isPlaying, isTrue);
     });
 
     test('随机播放保持当前曲目且遍历整个队列', () async {

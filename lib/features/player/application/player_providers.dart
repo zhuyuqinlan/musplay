@@ -46,6 +46,23 @@ Future<AudioStream?> resolvePlaybackStream(
   return result.bestAudio;
 }
 
+/// 当前曲目可选音质列表查询参数。
+typedef PlaybackStreamsQuery = ({String bvid, int aid, int cid});
+
+/// 根据当前曲目获取全部可用音频流（供播放页音质下拉框使用）。
+///
+/// 与播放解析共用 [AudioStreamRepository] 缓存，通常不会产生额外请求。
+final playbackStreamsProvider = FutureProvider.autoDispose
+    .family<List<AudioStream>, PlaybackStreamsQuery>((ref, query) async {
+      final repository = ref.watch(audioStreamRepositoryProvider);
+      final result = await repository.resolve(
+        bvid: query.bvid.isEmpty ? null : query.bvid,
+        aid: query.aid > 0 ? query.aid : null,
+        cid: query.cid,
+      );
+      return result.audioStreams;
+    });
+
 /// 全局播放协调器；测试中可覆盖为使用 FakeAudioEngine 的实例。
 final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
   final repository = ref.watch(audioStreamRepositoryProvider);

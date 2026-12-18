@@ -91,8 +91,8 @@
 - 播放协调器（纯 Dart，可单测）：
   - 队列管理：`playItem`、`playQueue`、`addToQueue`（去重 / playNext）、`removeAt`、`clearQueue`、`playAt`、`next`、`previous`。
   - 播放控制：播放 / 暂停 / 停止 / 进度拖动 / 音量 / 倍速 / 循环（off / all / one）/ 随机。
-  - 队列项只保存视频引用与音质偏好，播放时解析音频流；候选地址逐个尝试 → 强制刷新 playurl 重试 → 连续失败自动跳过（最多 3 次）→ 错误态提示。
-  - 运行时错误自动刷新音频流并从原位置恢复（最多 1 次）；加载代数防止自动切歌竞态。
+  - 队列项只保存视频引用与音质偏好，播放时解析音频流；候选地址逐个尝试 → 强制刷新 playurl 重试 → 退避等待自动重试（默认最多 3 次）→ 连续失败自动跳过（最多 3 次）→ 错误态提示。
+  - 运行时错误自动刷新音频流并从原位置恢复（默认最多 3 次，带退避等待）；加载超时与错误流可中断挂起的底层加载；加载代数防止自动切歌竞态。
   - 断点恢复：`SharedPreferencesPlaybackPositionStore` 记录每首曲目进度，重新加载时从断点继续。
 - 系统媒体控制：`MusplayAudioHandler` 将协调器状态映射为 `mediaItem` / `queue` / `playbackState`，转发系统回调。
 - Android 配置：Manifest 添加 `INTERNET`、`WAKE_LOCK`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK` 权限、`AudioService` 服务与 `MediaButtonReceiver`；`MainActivity` 继承 `AudioServiceActivity`。
@@ -124,12 +124,12 @@
 
 ### 已完成内容
 
-- 用户内容 API：收藏夹列表 / 分页内容、稍后再看（读取 / 添加 / 移除）、Bilibili 观看历史游标分页、UP 主空间投稿（WBI 签名，`UserContentApi` / `UserContentRepository`）；`BilibiliApiClient` 新增表单 POST 支持并自动附带 Cookie 与 `bili_jct` CSRF。
+- 用户内容 API：收藏夹列表 / 分页内容、加入收藏夹、Bilibili 观看历史游标分页、UP 主空间投稿（WBI 签名，`UserContentApi` / `UserContentRepository`）；`BilibiliApiClient` 新增表单 POST 支持并自动附带 Cookie 与 `bili_jct` CSRF。
 - 本地曲库：`StoredTrack` / `LocalPlaylist` / `RecentPlay` 模型、`LibraryStore`（SharedPreferences JSON，测试未注入时回退内存）、`LocalLibraryRepository`、`LocalLibraryController`（歌单 CRUD、曲目增删、本地收藏、最近播放记录去重与清空、本地音乐管理）。
 - 下载管理：`DownloadTask` 模型、`DownloadController`（任务队列、Dio 流式下载、`Range` 断点续传、进度节流更新、暂停 / 继续 / 重试 / 删除、完成后登记本地音乐）；下载目录使用 `path_provider` 的应用支持目录。
 - 本地音频播放：`PlaybackItem` 支持 `localPath` / JSON 快照转换，`resolvePlaybackStream` 对本地文件直接返回 `AudioStream.local`；播放协调器通过 `onTrackStarted` 记录最近播放。
 - 本地导入：`file_selector` 选择音频文件并复制到应用私有目录，加入本地音乐。
-- 页面：收藏夹页（Bilibili 收藏夹 + 本地收藏）、歌单页（本地歌单 CRUD / 曲目管理 + 稍后再看）、历史页（本地最近播放 + Bilibili 历史）、下载页（任务管理 + 本地音乐 + 导入）、UP 主空间投稿页（视频详情点击 UP 主进入）；视频详情页新增收藏 / 加入歌单 / 稍后再看 / 下载所选音频流；统一 `LibraryActions` 处理播放、入队、解析与 SnackBar 反馈。
+- 页面：收藏夹页（Bilibili 收藏夹，只展示设置中开启的收藏夹，支持一键用整个收藏夹覆盖播放队列）、历史页（本地最近播放 + Bilibili 历史）、下载页（任务管理 + 本地音乐 + 导入）、UP 主空间投稿页（视频详情点击 UP 主进入）；视频详情页新增加入收藏夹 / 下载所选音频流；统一 `LibraryActions` 处理播放、入队、解析与 SnackBar 反馈。
 - 主题与首页：更新阶段进度与首页说明；设置页新增桌面设置分组。
 - 文档：更新 `README.md`、`AGENTS.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
 
@@ -138,7 +138,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `flutter analyze` | `No issues found!` |
-| `flutter test` | 全部通过（新增收藏 / 稍后再看 / 历史 API 解析与请求参数、本地曲库持久化、下载命名、下载任务文件写入与本地登记、本地歌单 / 收藏 / 下载页面测试） |
+| `flutter test` | 全部通过（新增收藏 / 收藏夹 / 历史 API 解析与请求参数、本地曲库持久化、下载命名、下载任务文件写入与本地登记、本地歌单 / 收藏夹 / 下载页面测试） |
 | 新增测试文件 | `test/data/services/user_content_api_test.dart`、`test/features/playlist/local_library_controller_test.dart`、`test/features/download/download_naming_test.dart`、`test/features/download/download_controller_test.dart`、`test/features/library/library_pages_test.dart` |
 
 ## 阶段 5：平台适配（已完成）

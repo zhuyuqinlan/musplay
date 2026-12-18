@@ -7,13 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musplay/core/network/bilibili_api_client.dart';
 import 'package:musplay/core/network/network_providers.dart';
+import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/data/data_providers.dart';
 import 'package:musplay/features/player/application/playback_coordinator.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
 import 'package:musplay/features/search/presentation/video_detail_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/fake_audio_engine.dart';
+import '../../helpers/test_playback.dart';
 
 const _imgUrl =
     'https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png';
@@ -148,14 +151,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('可用音频流'), findsOneWidget);
-    expect(find.text('Hi-Res 无损'), findsOneWidget);
+    expect(find.text('音频播放'), findsOneWidget);
+    expect(find.text('默认选择最佳音质 · Hi-Res 无损'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '立即播放'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, '加入队列'), findsOneWidget);
 
-    // 选择 192K 音频流
-    await tester.tap(find.text('192K'));
-    await tester.pump();
+    // 不再展示音频流选择列表，默认使用最佳音质播放
+    expect(find.text('可用音频流'), findsNothing);
+    expect(find.byType(Radio<int>), findsNothing);
 
     await tester.tap(find.widgetWithText(FilledButton, '立即播放'));
     await tester.pump();
@@ -163,14 +166,153 @@ void main() {
 
     final coordinator = container.read(playbackCoordinatorProvider);
     expect(coordinator.state.currentItem?.title, '测试音频');
-    expect(coordinator.state.currentItem?.preferredStreamId, 30280);
+    expect(coordinator.state.currentItem?.preferredStreamId, 30251);
+    expect(coordinator.state.currentItem?.preferredQualityLabel, 'Hi-Res 无损');
     expect(coordinator.state.isPlaying, isTrue);
-    expect(engine.loadedUrls, ['https://upos.example/192.m4s']);
+    expect(engine.loadedUrls, ['https://upos.example/flac.m4s']);
     expect(find.textContaining('正在播放'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, '加入队列'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('该视频已在播放队列中'), findsOneWidget);
+  });
+
+  testWidgets('视频详情页加入收藏夹只列出设置中开启的收藏夹', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+        {
+          'name': 'bili_jct',
+          'value': 'csrf-token',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    SharedPreferences.setMockInitialValues({
+      'settings.hidden_favorite_folders': ['200'],
+    });
+    final preferences = await SharedPreferences.getInstance();
+
+    RequestOptions? favoriteRequest;
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/web-interface/wbi/view') {
+        return _json({
+          'code': 0,
+          'data': {
+            'bvid': 'BV1xx411c7mD',
+            'aid': 170001,
+            'cid': 1001,
+            'title': '测试音频',
+            'desc': '简介',
+            'pic': '',
+            'duration': 242,
+            'owner': {'mid': 1, 'name': 'UP 主', 'face': ''},
+            'stat': {'view': 100},
+            'pages': [
+              {'cid': 1001, 'page': 1, 'part': '完整版', 'duration': 242},
+            ],
+          },
+        });
+      }
+      if (path == '/x/player/wbi/playurl') {
+        return _json({
+          'code': 0,
+          'data': {
+            'dash': {
+              'duration': 242,
+              'audio': [
+                {
+                  'id': 30280,
+                  'baseUrl': 'https://upos.example/192.m4s',
+                  'bandwidth': 190000,
+                  'codecs': 'mp4a.40.2',
+                  'mimeType': 'audio/mp4',
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 3},
+              {'id': 200, 'title': '隐藏收藏夹', 'media_count': 5},
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/deal') {
+        favoriteRequest = options;
+        return _json({'code': 0, 'data': {}});
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        secureKeyValueStoreProvider.overrideWithValue(secureStore),
+        dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
+        playbackCoordinatorProvider.overrideWith((ref) {
+          final coordinator = createTestPlaybackCoordinator();
+          ref.onDispose(coordinator.dispose);
+          return coordinator;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: VideoDetailPage(routeId: 'BV1xx411c7mD'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('加入收藏夹'), findsOneWidget);
+    await tester.tap(find.text('加入收藏夹'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('默认收藏夹'), findsOneWidget);
+    expect(find.text('隐藏收藏夹'), findsNothing);
+    await tester.tap(find.text('默认收藏夹'));
+    await tester.pumpAndSettle();
+
+    expect(favoriteRequest, isNotNull);
+    expect(favoriteRequest!.data['rid'], 170001);
+    expect(favoriteRequest!.data['type'], 2);
+    expect(favoriteRequest!.data['add_media_ids'], '100');
+    expect(favoriteRequest!.data['csrf'], 'csrf-token');
+    expect(find.text('已加入收藏夹「默认收藏夹」'), findsOneWidget);
   });
 }

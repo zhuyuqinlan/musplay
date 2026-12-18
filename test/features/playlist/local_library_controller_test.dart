@@ -24,7 +24,7 @@ StoredTrack _track(String id, {String title = '曲目', String? localPath}) {
 }
 
 void main() {
-  test('本地歌单、收藏、最近播放与本地音乐持久化', () async {
+  test('最近播放与本地音乐持久化', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -33,21 +33,6 @@ void main() {
     addTearDown(container.dispose);
 
     final controller = container.read(localLibraryControllerProvider.notifier);
-    final first = await controller.createPlaylist('通勤路上');
-    final second = await controller.createPlaylist('  ');
-    expect(second.name, '新建歌单');
-    expect(container.read(localLibraryControllerProvider).playlists, hasLength(2));
-
-    expect(await controller.addToPlaylist(first.id, _track('a')), isTrue);
-    expect(await controller.addToPlaylist(first.id, _track('a')), isFalse);
-    expect(await controller.addToPlaylist(first.id, _track('b')), isTrue);
-    await controller.renamePlaylist(first.id, '夜间通勤');
-    await controller.removeFromPlaylist(first.id, 'b');
-
-    expect(await controller.toggleFavorite(_track('a')), isTrue);
-    expect(await controller.toggleFavorite(_track('b')), isTrue);
-    expect(await controller.toggleFavorite(_track('a')), isFalse);
-
     await controller.recordRecent(_track('x'));
     await controller.recordRecent(_track('y'));
     await controller.recordRecent(_track('x'));
@@ -65,11 +50,10 @@ void main() {
     );
     addTearDown(reloaded.dispose);
     final state = reloaded.read(localLibraryControllerProvider);
-    final playlist = state.playlists.firstWhere((p) => p.name == '夜间通勤');
-    expect(playlist.tracks.map((e) => e.id), ['a']);
-    expect(state.favorites.map((e) => e.id), ['b']);
     expect(state.recent.map((e) => e.track.id), ['x', 'y']);
     expect(state.localTracks.single.localPath, '/tmp/b.mp3');
-    expect(state.isFavorite('b'), isTrue);
+
+    await controller.clearRecent();
+    expect(container.read(localLibraryControllerProvider).recent, isEmpty);
   });
 }

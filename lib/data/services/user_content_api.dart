@@ -4,7 +4,7 @@ import '../../core/network/bilibili_exception.dart';
 import '../models/json_utils.dart';
 import '../models/user_content.dart';
 
-/// 用户内容接口：收藏夹、稍后再看、观看历史。
+/// 用户内容接口：收藏夹、收藏与观看历史。
 class UserContentApi {
   UserContentApi(this._client);
 
@@ -85,45 +85,20 @@ class UserContentApi {
     );
   }
 
-  /// 稍后再看列表。
-  Future<List<WatchLaterItem>> fetchWatchLater() async {
-    final data = await _client.getData(
-      '${BilibiliConstants.apiBase}/x/v2/history/toview',
+  /// 将视频加入收藏夹（`add_media_ids` 可一次指定多个收藏夹）。
+  Future<void> addFavorite({
+    required int aid,
+    required List<int> mediaIds,
+  }) async {
+    await _client.postFormData(
+      '${BilibiliConstants.apiBase}/x/v3/fav/resource/deal',
+      data: {
+        'rid': aid,
+        'type': 2,
+        'add_media_ids': mediaIds.join(','),
+        'del_media_ids': '',
+      },
     );
-    if (data is! Map) {
-      throw const BilibiliParseException('稍后再看接口返回格式异常');
-    }
-    final rawList = data['list'];
-    if (rawList is! List) return const [];
-    return [
-      for (final item in rawList)
-        if (item is Map)
-          WatchLaterItem.fromJson(Map<String, dynamic>.from(item)),
-    ];
-  }
-
-  /// 加入稍后再看。
-  Future<void> addWatchLater(int aid) async {
-    final response = await _client.postFormRawJson(
-      '${BilibiliConstants.apiBase}/x/v2/history/toview/add',
-      data: {'aid': aid},
-    );
-    final code = asInt(response['code']);
-    if (code != 0) {
-      throw BilibiliException.fromApi(code, asString(response['message']));
-    }
-  }
-
-  /// 从稍后再看移除。
-  Future<void> removeWatchLater(int aid) async {
-    final response = await _client.postFormRawJson(
-      '${BilibiliConstants.apiBase}/x/v2/history/toview/del',
-      data: {'aid': aid},
-    );
-    final code = asInt(response['code']);
-    if (code != 0) {
-      throw BilibiliException.fromApi(code, asString(response['message']));
-    }
   }
 
   /// 观看历史（游标分页）。

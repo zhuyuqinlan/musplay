@@ -4,7 +4,7 @@ import 'json_utils.dart';
 /// 音频流来源。
 enum AudioSource { dash, dolby, flac }
 
-/// 单条可用音频流（阶段 3 播放引擎的输入数据）。
+/// 单条可用音频流（播放引擎的输入数据）。
 class AudioStream {
   const AudioStream({
     required this.id,

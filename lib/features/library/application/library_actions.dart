@@ -64,7 +64,7 @@ int resolveCidForPage(VideoDetail detail, int? page) {
   return detail.cid;
 }
 
-/// 将详情与选中的音频流转为本地快照（用于歌单 / 收藏 / 稍后再看）。
+/// 将详情与选中的音频流转为本地快照（用于歌单 / 收藏）。
 PlaybackItem playbackItemFromDetail(
   VideoDetail detail, {
   AudioStream? stream,

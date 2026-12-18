@@ -1,4 +1,4 @@
-/// 二维码登录流程阶段。
+/// 二维码登录流程状态。
 enum QrLoginStage { idle, loading, waiting, scanned, expired, success, error }
 
 /// 二维码登录界面状态。

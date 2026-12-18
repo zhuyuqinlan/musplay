@@ -23,6 +23,10 @@ class PlaybackCoordinator {
     this.positionStore,
     this.engineInitError,
     this.onTrackStarted,
+    this.loadTimeout = const Duration(seconds: 10),
+    this.retryDelay = const Duration(milliseconds: 600),
+    this.maxLoadAttempts = 3,
+    this.maxRecoveryAttempts = 3,
     Random? random,
   }) : _random = random ?? Random() {
     _engineState = engine.state;
@@ -34,6 +38,18 @@ class PlaybackCoordinator {
   final PlaybackPositionStore? positionStore;
   final String? engineInitError;
   final void Function(PlaybackItem item)? onTrackStarted;
+
+  /// 单次音频流加载超时时间，避免网络卡死时一直停留在加载中。
+  final Duration loadTimeout;
+
+  /// 自动重试的基础退避时长（第 n 次重试等待 n * retryDelay）。
+  final Duration retryDelay;
+
+  /// 单次曲目加载最多尝试次数（包含首次尝试）。
+  final int maxLoadAttempts;
+
+  /// 播放中运行时错误最多自动恢复尝试次数（包含首次恢复）。
+  final int maxRecoveryAttempts;
   final Random _random;
   late final StreamSubscription<AudioEngineState> _engineSub;
   final StreamController<PlayerState> _stateController =
@@ -53,7 +69,6 @@ class PlaybackCoordinator {
   AudioEngineState _engineState = const AudioEngineState();
 
   int _loadGeneration = 0;
-  int _recoveryAttempts = 0;
   int _consecutiveFailures = 0;
   bool _loading = false;
   bool _recovering = false;
@@ -117,6 +132,40 @@ class PlaybackCoordinator {
     _consecutiveFailures = 0;
     _rebuildOrder();
     await _loadCurrent();
+  }
+
+  /// 切换当前曲目的音质偏好并保持播放进度与播放状态。
+  Future<void> setPreferredStream(AudioStream stream) async {
+    final item = currentItem;
+    if (item == null || item.isLocal) return;
+    if (item.preferredStreamId == stream.id &&
+        item.preferredSource == stream.source &&
+        item.preferredQualityLabel == stream.qualityLabel) {
+      return;
+    }
+    final completed = _status == PlayerStatus.completed;
+    final resumeAt = completed ? Duration.zero : _position;
+    final autoPlay =
+        completed || state.isPlaying || _status == PlayerStatus.loading;
+    _items[_currentIndex] = item.withPreferredStream(stream);
+    _consecutiveFailures = 0;
+    _emit();
+    await _loadCurrent(startPosition: resumeAt, autoPlay: autoPlay);
+  }
+
+  /// 用解析到的实际音频流更新当前队列项的音质偏好（仅影响队列展示与重试）。
+  void _syncResolvedStream(PlaybackItem item, AudioStream stream) {
+    if (item.isLocal || item.id != currentItem?.id) return;
+    final index = _currentIndex;
+    if (index < 0 || index >= _items.length) return;
+    final current = _items[index];
+    if (current.preferredStreamId == stream.id &&
+        current.preferredSource == stream.source &&
+        current.preferredQualityLabel == stream.qualityLabel) {
+      return;
+    }
+    _items[index] = current.withPreferredStream(stream);
+    _emit();
   }
 
   /// 加入队列；返回 false 表示队列中已存在同一曲目。
@@ -247,7 +296,7 @@ class PlaybackCoordinator {
     final item = currentItem;
     if (item == null) return;
     if (_status == PlayerStatus.error || _status == PlayerStatus.idle) {
-      _recoveryAttempts = 0;
+      _consecutiveFailures = 0;
       await _loadCurrent(
         startPosition: _status == PlayerStatus.idle ? Duration.zero : _position,
       );
@@ -255,14 +304,12 @@ class PlaybackCoordinator {
     }
     if (_status == PlayerStatus.completed) {
       _position = Duration.zero;
+      _consecutiveFailures = 0;
       await positionStore?.clear(item.id);
       _emit();
-      try {
-        await engine.seek(Duration.zero);
-        await engine.play();
-      } catch (error) {
-        _setError(_friendlyError(error));
-      }
+      // 重新加载曲目以重置引擎状态，避免部分后端在完成后保持 completed
+      // 导致无法重新开始播放。
+      await _loadCurrent(startPosition: Duration.zero);
       return;
     }
     try {
@@ -347,7 +394,6 @@ class PlaybackCoordinator {
   /// 重试当前曲目（保留当前进度）。
   Future<void> retry() async {
     if (currentItem == null) return;
-    _recoveryAttempts = 0;
     _consecutiveFailures = 0;
     await _loadCurrent(startPosition: _position);
   }
@@ -364,7 +410,6 @@ class PlaybackCoordinator {
     if (item == null) return;
     onTrackStarted?.call(item);
     final generation = ++_loadGeneration;
-    _recoveryAttempts = 0;
     _loading = true;
     _status = PlayerStatus.loading;
     _errorMessage = null;
@@ -398,17 +443,57 @@ class PlaybackCoordinator {
       }
     }
 
-    final ok = await _tryLoadItem(
+    final ok = await _loadWithRetries(
       item,
       startPosition: resumePosition,
       generation: generation,
       autoPlay: autoPlay,
+      maxAttempts: maxLoadAttempts,
     );
     if (generation != _loadGeneration) return;
     _loading = false;
     if (!ok) return;
     _consecutiveFailures = 0;
     _syncFromEngine();
+  }
+
+  Future<bool> _loadWithRetries(
+    PlaybackItem item, {
+    Duration? startPosition,
+    required int generation,
+    required bool autoPlay,
+    required int maxAttempts,
+    bool freshEachAttempt = false,
+    bool reportFinalError = true,
+  }) async {
+    final attempts = maxAttempts < 1 ? 1 : maxAttempts;
+    for (var attempt = 1; attempt <= attempts; attempt++) {
+      if (generation != _loadGeneration) return false;
+      if (attempt > 1) {
+        final active = await _waitBeforeRetry(attempt - 1, generation);
+        if (!active) return false;
+      }
+      final freshFirst = freshEachAttempt || attempt > 1;
+      final ok = await _tryLoadItem(
+        item,
+        startPosition: startPosition,
+        generation: generation,
+        autoPlay: autoPlay,
+        forceRefreshFirst: freshFirst,
+        allowRefresh: !freshFirst,
+        reportError: reportFinalError && attempt == attempts,
+      );
+      if (generation != _loadGeneration) return false;
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  Future<bool> _waitBeforeRetry(int retryIndex, int generation) async {
+    if (retryDelay > Duration.zero) {
+      await Future<void>.delayed(retryDelay * retryIndex);
+    }
+    return !_disposed && generation == _loadGeneration;
   }
 
   Future<bool> _tryLoadItem(
@@ -418,6 +503,7 @@ class PlaybackCoordinator {
     required bool autoPlay,
     bool forceRefreshFirst = false,
     bool allowRefresh = true,
+    bool reportError = true,
   }) async {
     Object? lastError;
 
@@ -433,6 +519,7 @@ class PlaybackCoordinator {
     final firstStream = await resolve(forceRefreshFirst);
     if (generation != _loadGeneration) return false;
     if (firstStream != null) {
+      _syncResolvedStream(item, firstStream);
       final ok = await _tryCandidates(
         firstStream,
         startPosition: startPosition,
@@ -446,6 +533,7 @@ class PlaybackCoordinator {
       final refreshed = await resolve(true);
       if (generation != _loadGeneration) return false;
       if (refreshed != null) {
+        _syncResolvedStream(item, refreshed);
         final ok = await _tryCandidates(
           refreshed,
           startPosition: startPosition,
@@ -456,7 +544,7 @@ class PlaybackCoordinator {
       }
     }
 
-    if (generation == _loadGeneration) {
+    if (reportError && generation == _loadGeneration) {
       _setError(_friendlyError(lastError));
     }
     return false;
@@ -471,15 +559,22 @@ class PlaybackCoordinator {
     for (final url in stream.candidates) {
       if (generation != _loadGeneration) return false;
       try {
-        await engine.load(url, headers: stream.headers);
+        final loadFuture = engine.load(url, headers: stream.headers);
+        if (loadTimeout > Duration.zero) {
+          await loadFuture.timeout(loadTimeout);
+        } else {
+          await loadFuture;
+        }
         if (generation != _loadGeneration) return false;
-        if (startPosition != null && startPosition > Duration.zero) {
+        if (startPosition != null) {
           await engine.seek(startPosition);
         }
         if (autoPlay) {
           await engine.play();
         }
         return true;
+      } on TimeoutException {
+        await _stopEngineOnly();
       } catch (_) {
         // 尝试下一个候选地址
       }
@@ -493,7 +588,7 @@ class PlaybackCoordinator {
     if (_loading) return;
 
     if (next.status == AudioEngineStatus.error) {
-      if (!_recovering) {
+      if (!_recovering && _status != PlayerStatus.error) {
         unawaited(_recoverFromRuntimeError());
       }
       return;
@@ -553,10 +648,11 @@ class PlaybackCoordinator {
         await positionStore?.clear(item.id);
       }
       if (_repeatMode == PlaybackRepeatMode.one && item != null) {
+        // 重新加载当前曲目而不是仅 seek：部分后端完成后仍停留在 completed
+        // 状态，直接 seek + play 无法恢复，重新加载可确保所有平台稳定循环。
         _position = Duration.zero;
         _emit();
-        await engine.seek(Duration.zero);
-        await engine.play();
+        await _loadCurrent(startPosition: Duration.zero);
         return;
       }
       final nextIndex = _nextIndex(auto: true);
@@ -569,23 +665,19 @@ class PlaybackCoordinator {
       _currentIndex = nextIndex;
       _orderPosition = _order.indexOf(nextIndex);
       _emit();
-      await _loadCurrent();
+      await _loadCurrent(startPosition: Duration.zero);
     } finally {
       _handlingCompletion = false;
     }
   }
 
   Future<void> _recoverFromRuntimeError() async {
+    if (_recovering) return;
     final item = currentItem;
-    if (item == null || _recovering) {
+    if (item == null) {
       _setError(_friendlyError(null));
       return;
     }
-    if (_recoveryAttempts >= 1) {
-      await _handlePlaybackFailure();
-      return;
-    }
-    _recoveryAttempts++;
     _recovering = true;
     final generation = ++_loadGeneration;
     final resumeAt = _position;
@@ -594,23 +686,27 @@ class PlaybackCoordinator {
     _errorMessage = null;
     _emit();
     try {
-      final ok = await _tryLoadItem(
+      final ok = await _loadWithRetries(
         item,
         startPosition: resumeAt,
         generation: generation,
         autoPlay: true,
-        forceRefreshFirst: true,
-        allowRefresh: false,
+        maxAttempts: maxRecoveryAttempts,
+        freshEachAttempt: true,
+        reportFinalError: false,
       );
       if (generation != _loadGeneration) return;
       _loading = false;
       if (ok) {
+        _consecutiveFailures = 0;
         _syncFromEngine();
+        return;
       }
+      await _handlePlaybackFailure();
     } catch (_) {
       if (generation == _loadGeneration) {
         _loading = false;
-        _setError('播放失败，请检查网络连接或稍后重试');
+        await _handlePlaybackFailure();
       }
     } finally {
       _recovering = false;
@@ -621,7 +717,7 @@ class PlaybackCoordinator {
   Future<void> _handlePlaybackFailure() async {
     _consecutiveFailures++;
     if (_consecutiveFailures >= 3 || _items.length <= 1) {
-      _setError('播放失败，请检查网络连接或音频源是否有效');
+      _setError('播放失败，请检查网络连接后重试');
       return;
     }
     final nextIndex = _nextIndex(auto: true);

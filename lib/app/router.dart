@@ -7,7 +7,6 @@ import '../features/download/presentation/downloads_page.dart';
 import '../features/favorites/presentation/favorites_page.dart';
 import '../features/history/presentation/history_page.dart';
 import '../features/home/presentation/home_page.dart';
-import '../features/playlist/presentation/playlists_page.dart';
 import '../features/search/presentation/search_page.dart';
 import '../features/search/presentation/video_detail_page.dart';
 import '../features/settings/presentation/settings_page.dart';
@@ -60,7 +59,6 @@ Widget _pageFor(AppDestination destination) => switch (destination) {
   AppDestination.search => const SearchPage(),
   AppDestination.favorites => const FavoritesPage(),
   AppDestination.history => const HistoryPage(),
-  AppDestination.playlists => const PlaylistsPage(),
   AppDestination.downloads => const DownloadsPage(),
   AppDestination.settings => const SettingsPage(),
 };

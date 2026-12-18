@@ -18,4 +18,9 @@ class BilibiliConstants {
     'Referer': referer,
     'User-Agent': userAgent,
   };
+
+  /// Web / Android 密码登录使用的应用凭据。
+  static const String loginAppKey = '783bbb7264451d82';
+  static const String loginAppSecret = '2653583c8873dea268ab9386918b1d65';
+  static const int loginBuild = 6270200;
 }

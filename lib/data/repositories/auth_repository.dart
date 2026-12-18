@@ -3,10 +3,11 @@ import '../../core/storage/secure_store.dart';
 import '../models/auth_state.dart';
 import '../models/bilibili_user.dart';
 import '../models/json_utils.dart';
+import '../models/login_result.dart';
 import '../models/qr_login.dart';
 import '../services/auth_api.dart';
 
-/// 账号仓库：登录态恢复、二维码登录与退出。
+/// 账号仓库：登录态恢复、二维码 / 密码 / 短信登录与退出。
 class AuthRepository {
   AuthRepository({required this.api, required this.secureStore});
 
@@ -42,17 +43,49 @@ class AuthRepository {
   Future<QrLoginPollResult> pollQrLogin(String qrcodeKey) async {
     final result = await api.pollQrCode(qrcodeKey);
     if (result.status == QrPollStatus.success) {
-      final refreshToken = result.refreshToken;
-      if (refreshToken != null && refreshToken.isNotEmpty) {
-        try {
-          await secureStore.write(_refreshTokenKey, refreshToken);
-        } catch (_) {
-          // 安全存储不可用时忽略，不影响本次登录
-        }
-      }
+      await _saveRefreshToken(result.refreshToken);
       await api.ensureBuvid();
     }
     return result;
+  }
+
+  /// 账号密码登录；成功后保存 refresh_token 并补充 buvid。
+  Future<void> loginWithPassword({
+    required String username,
+    required String password,
+  }) async {
+    final result = await api.loginByPassword(
+      username: username,
+      password: password,
+    );
+    await _saveRefreshToken(result.refreshToken);
+    await api.ensureBuvid();
+  }
+
+  Future<BilibiliCaptcha> requestCaptcha() => api.requestCaptcha();
+
+  Future<SmsCodeResult> sendSmsCode(
+    String phone,
+    BilibiliCaptchaSolution solution,
+  ) => api.sendSmsCode(phone, solution);
+
+  /// 短信验证码登录；成功后补充 buvid。
+  Future<void> loginWithSms({
+    required String phone,
+    required String code,
+    required String captchaKey,
+  }) async {
+    await api.loginBySms(phone: phone, code: code, captchaKey: captchaKey);
+    await api.ensureBuvid();
+  }
+
+  Future<void> _saveRefreshToken(String? refreshToken) async {
+    if (refreshToken == null || refreshToken.isEmpty) return;
+    try {
+      await secureStore.write(_refreshTokenKey, refreshToken);
+    } catch (_) {
+      // 安全存储不可用时忽略，不影响本次登录
+    }
   }
 
   Future<void> logout() async {

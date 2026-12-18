@@ -25,5 +25,6 @@ PlaybackCoordinator createTestPlaybackCoordinator({FakeAudioEngine? engine}) {
   return PlaybackCoordinator(
     engine: fakeEngine,
     resolveStream: (item, {forceRefresh = false}) async => testAudioStream(),
+    retryDelay: Duration.zero,
   );
 }

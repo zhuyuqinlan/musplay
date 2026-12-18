@@ -1,12 +1,18 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musplay/app/app.dart';
+import 'package:musplay/core/network/bilibili_api_client.dart';
 import 'package:musplay/core/network/network_providers.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
+import 'package:musplay/features/player/domain/player_state.dart';
 import 'package:musplay/features/player/presentation/now_playing_page.dart';
 import 'package:musplay/features/player/presentation/queue_panel.dart';
 import 'package:musplay/features/player/presentation/widgets/player_bar.dart';
@@ -15,6 +21,36 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/fake_audio_engine.dart';
 import '../../helpers/test_playback.dart';
+
+class _TestDioAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    final Object body = path == '/x/v2/reply'
+        ? {
+            'code': 0,
+            'data': {
+              'page': {'num': 1, 'size': 20, 'count': 0},
+              'replies': <Object>[],
+            },
+          }
+        : {'code': -404, 'message': 'not found'};
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 PlaybackItem _item(String id, String title) => PlaybackItem(
   id: id,
@@ -45,6 +81,9 @@ Future<ProviderContainer> _pumpShell(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(preferences),
       secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+      dioProvider.overrideWithValue(
+        createBilibiliDio(adapter: _TestDioAdapter()),
+      ),
       playbackCoordinatorProvider.overrideWith((ref) {
         final coordinator = createTestPlaybackCoordinator(engine: engine);
         ref.onDispose(coordinator.dispose);
@@ -139,28 +178,79 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(NowPlayingView), findsOneWidget);
 
-    // 全屏页：随机、循环
-    final inFullscreen = find.descendant(
-      of: find.byType(NowPlayingView),
-      matching: find.byType(PlayerShuffleButton),
-    );
-    await tester.tap(inFullscreen);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(coordinator.state.shuffle, isTrue);
-    await tester.tap(
+    // 全屏页：桌面端播放控制已移到播放栏，详情页展示只读评论区
+    expect(find.text('B 站评论区'), findsOneWidget);
+    expect(
       find.descendant(
         of: find.byType(NowPlayingView),
-        matching: find.byType(PlayerRepeatButton),
+        matching: find.byType(PlayerQualitySelector),
       ),
+      findsNothing,
     );
+    expect(
+      find.descendant(
+        of: find.byType(NowPlayingView),
+        matching: find.byType(PlayerPlaybackModeSelector),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.byType(PlayerPlaybackModeSelector),
+      ),
+      findsOneWidget,
+    );
+
+    // 底部播放栏三态选择：随机 / 列表循环 / 单曲循环（再次点击回到顺序）
+    await tester.tap(find.byTooltip('随机播放'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(coordinator.state.repeatMode.name, 'all');
+    expect(coordinator.state.shuffle, isTrue);
+    expect(coordinator.state.repeatMode, PlaybackRepeatMode.off);
+
+    await tester.tap(find.byTooltip('列表循环'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.shuffle, isFalse);
+    expect(coordinator.state.repeatMode, PlaybackRepeatMode.all);
+
+    await tester.tap(find.byTooltip('单曲循环'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.repeatMode, PlaybackRepeatMode.one);
+
+    await tester.tap(find.byTooltip('单曲循环'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.shuffle, isFalse);
+    expect(coordinator.state.repeatMode, PlaybackRepeatMode.off);
 
     // 关闭全屏页
     await tester.tap(find.byTooltip('收起'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(NowPlayingView), findsNothing);
+  });
+
+  testWidgets('点击侧边栏 tab 会收起歌曲详情页并跳转', (tester) async {
+    final container = await _pumpShell(
+      tester,
+      const Size(1280, 800),
+      queue: [_item('a', '第一首')],
+    );
+    expect(container.read(playbackCoordinatorProvider).state.currentItem, isNotNull);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PlayerBar).first,
+        matching: find.text('第一首'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(NowPlayingView), findsOneWidget);
+
+    await tester.tap(find.text('搜索').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingView), findsNothing);
+    expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
   });
 
   testWidgets('移动端有曲目时显示紧凑播放条并可打开全屏页', (tester) async {

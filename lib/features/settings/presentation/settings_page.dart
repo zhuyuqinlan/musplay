@@ -14,6 +14,8 @@ import '../../../data/data_providers.dart';
 import '../../../data/models/auth_state.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/presentation/logout_confirm.dart';
+import '../../favorites/application/favorite_visibility_controller.dart';
+import '../../favorites/application/favorites_controller.dart';
 import '../application/theme_mode_controller.dart';
 
 /// 设置页：主题模式切换与关于信息。
@@ -31,6 +33,9 @@ class SettingsPage extends ConsumerWidget {
     final persistenceAvailable = ref
         .watch(authRepositoryProvider)
         .persistenceAvailable;
+    final isLoggedIn = authAsync.value is AuthLoggedIn;
+    final foldersAsync = isLoggedIn ? ref.watch(favoriteFoldersProvider) : null;
+    final hiddenFolders = ref.watch(favoriteVisibilityProvider);
 
     return PageScaffold(
       title: '设置',
@@ -137,7 +142,7 @@ class SettingsPage extends ConsumerWidget {
                 AuthUnknown() || AuthLoggedOut() => ListTile(
                   leading: const Icon(Icons.account_circle_outlined),
                   title: const Text('未登录'),
-                  subtitle: const Text('登录后可访问收藏夹、稍后再看与历史记录'),
+                  subtitle: const Text('登录后可访问收藏夹与历史记录'),
                   trailing: FilledButton.tonal(
                     onPressed: () => context.push('/login'),
                     child: const Text('扫码登录'),
@@ -146,6 +151,90 @@ class SettingsPage extends ConsumerWidget {
               },
             ),
           ),
+          if (isLoggedIn && foldersAsync != null) ...[
+            const SizedBox(height: 28),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '主界面收藏夹',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '刷新收藏夹',
+                  onPressed: () => ref.invalidate(favoriteFoldersProvider),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '开启的收藏夹会作为歌单显示在主界面，关闭后隐藏。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: foldersAsync.when(
+                loading: () => const ListTile(
+                  leading: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  title: Text('正在加载收藏夹…'),
+                ),
+                error: (error, stackTrace) => ListTile(
+                  leading: Icon(
+                    Icons.error_outline_rounded,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: const Text('无法加载收藏夹'),
+                  subtitle: Text(errorMessageFor(error)),
+                  trailing: TextButton(
+                    onPressed: () => ref.invalidate(favoriteFoldersProvider),
+                    child: const Text('重试'),
+                  ),
+                ),
+                data: (folders) {
+                  if (folders.isEmpty) {
+                    return const ListTile(
+                      leading: Icon(Icons.folder_open_rounded),
+                      title: Text('还没有 Bilibili 收藏夹'),
+                      subtitle: Text('在 Bilibili 收藏视频后，会显示在这里。'),
+                    );
+                  }
+                  return Column(
+                    children: [
+                      for (var i = 0; i < folders.length; i++) ...[
+                        if (i > 0) const Divider(indent: 20, endIndent: 20),
+                        SwitchListTile(
+                          title: Text(
+                            folders[i].title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${folders[i].mediaCount} 个视频 · '
+                            '${hiddenFolders.contains(folders[i].mediaId) ? '已隐藏' : '在主界面展示'}',
+                          ),
+                          value: !hiddenFolders.contains(folders[i].mediaId),
+                          onChanged: (visible) => ref
+                              .read(favoriteVisibilityProvider.notifier)
+                              .setFolderVisible(folders[i].mediaId, visible),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
           if (!persistenceAvailable) ...[
             const SizedBox(height: 8),
             Row(
@@ -280,7 +369,7 @@ class SettingsPage extends ConsumerWidget {
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('版本'),
                   trailing: Text(
-                    '${AppConstants.appVersion} · 阶段 6',
+                    AppConstants.appVersion,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

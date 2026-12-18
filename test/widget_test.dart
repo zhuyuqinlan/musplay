@@ -46,6 +46,11 @@ void main() {
     expect(find.text('未在播放'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text('搜索'), findsWidgets);
+    expect(find.textContaining('阶段'), findsNothing);
+    expect(find.text('开发进度'), findsNothing);
+    expect(find.text('歌单'), findsNothing);
+    expect(find.text('本地收藏'), findsNothing);
+    expect(find.text('使用提示'), findsOneWidget);
   });
 
   testWidgets('移动端展示底部导航并切换到搜索页', (tester) async {
@@ -56,6 +61,16 @@ void main() {
 
     final navigationBar = find.byType(NavigationBar);
     expect(navigationBar, findsOneWidget);
+    expect(find.textContaining('阶段'), findsNothing);
+    expect(find.text('开发进度'), findsNothing);
+    expect(find.text('歌单'), findsNothing);
+    expect(find.text('更多入口'), findsOneWidget);
+    for (final label in ['首页', '搜索', '收藏夹', '下载', '设置']) {
+      expect(
+        find.descendant(of: navigationBar, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
 
     await tester.tap(
       find.descendant(of: navigationBar, matching: find.text('搜索')),
@@ -63,6 +78,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
+  });
+
+  testWidgets('移动端窄屏下首页、收藏夹与设置页布局正常且无本地收藏', (tester) async {
+    _setWindowSize(tester, const Size(360, 640));
+
+    await tester.pumpWidget(await _buildApp());
+    await tester.pumpAndSettle();
+    expect(find.text('更多入口'), findsOneWidget);
+    expect(find.text('本地收藏'), findsNothing);
+
+    final navigationBar = find.byType(NavigationBar);
+    await tester.tap(
+      find.descendant(of: navigationBar, matching: find.text('收藏夹')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('登录后查看 Bilibili 收藏夹'), findsOneWidget);
+    expect(find.text('稍后再看'), findsNothing);
+
+    await tester.tap(
+      find.descendant(of: navigationBar, matching: find.text('设置')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('账号'), findsOneWidget);
+    expect(find.text('本地收藏'), findsNothing);
   });
 
   testWidgets('设置页切换深色主题并写入本地设置', (tester) async {

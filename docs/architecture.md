@@ -49,7 +49,7 @@ core (网络、存储、常量、工具)  +  platform (平台 Adapter)
 ### data/
 
 - `models/`：Bilibili API 响应与业务实体的不可变 Dart 模型（阶段 2 起）。
-- `services/`：API Service 按领域拆分：登录、用户、视频、音频流、收藏夹、历史、稍后再看、搜索等。
+- `services/`：API Service 按领域拆分：登录、用户、视频、音频流、收藏夹、历史、搜索等。
 - `repositories/`：组合 service 与本地存储，向功能层提供稳定接口。
 
 ### features/
@@ -84,7 +84,7 @@ features/<feature>/
 
 - 使用 GoRouter 的 `StatefulShellRoute.indexedStack`，每个导航目标对应一个 branch。
 - 导航目标统一定义在 `AppDestination` 枚举中，侧边栏、移动端底部导航与首页模块入口共用同一份数据。
-- 移动端底部导航仅显示 5 个主要目标（首页、搜索、收藏、歌单、设置），历史与下载通过首页模块入口进入。
+- 移动端底部导航显示 5 个主要目标（首页、搜索、收藏夹、下载、设置），历史通过首页「更多入口」进入。
 
 ## 阶段 2 网络与数据层实现（已落地）
 
@@ -135,13 +135,14 @@ features/<feature>/
 - `features/player/application/playback_coordinator.dart`：纯 Dart 播放协调器（可单测），持有队列、当前曲目、循环 / 随机模式、音量 / 倍速与错误状态：
   - 队列操作：`playItem`、`playQueue`、`addToQueue`（去重 / playNext）、`removeAt`、`clearQueue`、`playAt`、`next`、`previous`。
   - 播放控制：`togglePlayPause`、`play`、`pause`、`stop`、`seek`、`setVolume`、`setSpeed`、`setRepeatMode`、`setShuffle`、`retry`。
-  - 失败处理顺序：解析音频流（优先用户选择音质，否则最高可用）→ 逐个尝试候选地址（主地址 + backupUrl）→ 强制刷新 playurl 后再试一轮 → 连续失败自动跳过下一首（最多 3 次）→ 错误态提示。
-  - 运行时错误（如长时间播放后地址过期 / 403）：强制刷新音频流，从原位置重新加载；只自动重试 1 次。
+  - 失败处理顺序：解析音频流（优先用户选择音质，否则最高可用）→ 逐个尝试候选地址（主地址 + backupUrl，单次加载带超时保护并支持错误流快速中断）→ 强制刷新 playurl 后再试一轮 → 退避等待后自动重试（默认最多 3 次）→ 仍失败进入错误态（连续失败自动跳过下一首，最多 3 次）。
+  - 运行时错误（如长时间播放后地址过期 / 网络波动）：强制刷新音频流，从原位置按退避策略自动重试（默认最多 3 次）；重试期间保持加载态，避免底层加载挂起导致永久加载。
   - 加载使用递增代数计数丢弃过期加载 / 完成 / 错误事件，避免自动切歌竞态。
   - 断点恢复：`PlaybackPositionStore`（`SharedPreferencesPlaybackPositionStore`）记录每首曲目进度；暂停 / 切换时保存，重新加载时在 5 秒以上且距结尾 5 秒以上时从断点继续。
 - `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。
 - `features/player/application/player_providers.dart`：`playbackCoordinatorProvider`、`playerStateProvider`（StreamProvider 快照桥接，Riverpod 不保存第二份播放状态）、`resolvePlaybackStream`。
-- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条）、全屏播放页、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。
+- `features/player/application/video_comments_controller.dart`：当前曲目视频评论分页控制器（`videoCommentsProvider(aid)`，只读加载与加载更多，失败重试）。
+- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含三态播放顺序选择器与音质下拉框）、全屏播放页、只读评论区（`VideoCommentsPanel`）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。桌面歌曲详情页右侧展示评论区，点击侧边导航会收起详情页覆盖层。
 
 ### 测试策略
 
@@ -175,25 +176,28 @@ features/<feature>/
 
 ### 数据与仓库
 
-- `data/models/user_content.dart`：`FavoriteFolder` / `FavoriteVideo` / `FavoriteItemsPage`、`WatchLaterItem`、`BilibiliHistoryItem` / `BilibiliHistoryPage`。
-- `data/services/user_content_api.dart`：收藏夹列表与分页内容、稍后再看（读取 / 添加 / 移除）、观看历史游标分页、UP 主空间投稿（WBI）；写接口通过 `BilibiliApiClient.postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF 参数。
+- `data/models/user_content.dart`：`FavoriteFolder` / `FavoriteVideo` / `FavoriteItemsPage`、`BilibiliHistoryItem` / `BilibiliHistoryPage`。
+- `data/models/video_comment.dart`：`VideoComment`（含楼中楼预览）与 `VideoCommentsPage`，供只读 B 站评论区展示。
+- `data/services/video_api.dart`：搜索、视频详情与视频评论（`/x/v2/reply` 页码分页，只读）。
+- `data/services/user_content_api.dart`：收藏夹列表与分页内容、加入收藏夹（`/x/v3/fav/resource/deal`）、观看历史游标分页、UP 主空间投稿（WBI）；写接口通过 `BilibiliApiClient.postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF 参数。
 - `data/repositories/user_content_repository.dart`：用户内容仓库，供功能层 provider 注入。
 - `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）、`LocalPlaylist`、`RecentPlay`；只保存视频引用与音质偏好，不保存会过期的 URL，本地文件通过 `localPath` 直接播放。
 - `data/models/download_task.dart`：`DownloadTask` 与 `DownloadStatus`。
 - `core/storage/library_store.dart`：基于 SharedPreferences 的 JSON 列表存储；测试未注入 SharedPreferences 时回退为内存存储。
-- `data/repositories/local_library_repository.dart`：歌单、收藏、最近播放、本地音乐、下载任务的编解码与持久化。
+- `data/repositories/local_library_repository.dart`：最近播放、本地音乐、下载任务的编解码与持久化。
 - `features/playlist/application/local_library_controller.dart`：`LocalLibraryController` 同步读取、变更后异步持久化，统一管理本地曲库状态。
 - `features/download/application/download_controller.dart`：下载任务队列与状态机，支持创建、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务与文件清理；完成时自动登记到本地音乐。
-- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、加入队列、收藏、加入歌单、稍后再看与创建下载任务。
+- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、加入队列、加入收藏夹、用收藏夹覆盖播放队列与创建下载任务。
+- 登录面板支持二维码、密码与短信三种方式：`LoginFormController` 管理页签、表单提交与短信倒计时；密码登录通过 `core/network/bilibili_app_signer.dart`（App 签名）与 `core/utils/rsa_public_key.dart`（RSA PKCS#1 v1.5 加密密码）调用 App 登录接口；短信登录先申请 B 站极验参数，由 `platform/captcha_browser_solver.dart` 启动本地临时 HTTP 页并调用系统浏览器加载 B 站同款极验脚本，验证结果回传后再调用 Web 短信接口；客户端下载 / 注册 / 找回密码 / 用户协议 / 隐私政策等外部链接通过 `platform/external_url_launcher.dart` 打开；不实现第三方 SSO 登录。
 
 ### 功能页面
 
-- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载）与本地收藏；支持立即播放、加入队列、加入稍后再看、收藏到本地、添加到歌单。
-- 歌单页：本地歌单创建 / 重命名 / 删除、曲目增删、播放全部、全部加入队列、添加到其他歌单；「稍后再看」标签页支持播放 / 入队 / 收藏 / 加入歌单 / 移除。
-- 历史页：「最近播放」（本地，自动记录与去重、清空）与「Bilibili 历史」（需登录，游标分页）。
-- UP 主空间页：`/space/:mid` 展示空间投稿，支持播放 / 入队 / 收藏 / 稍后再看 / 加入歌单；视频详情页点击 UP 主进入。
-- 下载页：下载任务进度 / 状态、暂停 / 继续 / 重试 / 删除、播放已完成文件；「本地音乐」支持播放、入队、收藏、歌单与移除，并可通过 `file_selector` 导入本地音频复制到应用私有目录。
-- 视频详情页：新增收藏、加入歌单、稍后再看、下载所选音频流操作。
+- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，即歌单，只展示设置中开启的收藏夹）；支持立即播放、加入队列与一键用整个收藏夹覆盖播放队列。
+- 历史页：「最近播放」（本地）与「Bilibili 历史」（需登录，游标分页），支持播放、加入队列。
+- UP 主空间页：`/space/:mid` 展示空间投稿，支持播放 / 入队；视频详情页点击 UP 主进入。
+- 下载页：下载任务进度 / 状态、暂停 / 继续 / 重试 / 删除、播放已完成文件；「本地音乐」支持播放、入队与移除，并可通过 `file_selector` 导入本地音频复制到应用私有目录。
+- 视频详情页：加入收藏夹（仅列出设置中开启的收藏夹）、下载与播放操作；默认使用最佳音质，不提供本地收藏 / 歌单。
+- 设置页：登录后列出 Bilibili 收藏夹，可控制哪些收藏夹作为歌单显示在主界面（`favoriteVisibilityProvider`，持久化隐藏的 media_id）。
 - 播放器协调器通过 `onTrackStarted` 回调记录最近播放。
 
 ## 阶段 5 平台适配（已实现）
@@ -209,7 +213,7 @@ features/<feature>/
   - `AudioServiceConfig` 指定通知图标 `drawable/ic_stat_music`；前台媒体服务、媒体按键接收器与 `AudioServiceActivity` 沿用阶段 3。
   - `android/app/build.gradle.kts` 支持从 `android/key.properties` 读取 release keystore 签名配置，未配置时本地调试回退 debug 签名。
   - 应用图标与通知图标已替换为 Musplay 品牌图标；Android 本地文件导入使用 SAF，不额外申请存储权限。
-- 桌面窗口图标资源位于 `assets/icons/`（`app_icon.png`、`app_icon_512.png`、`tray_icon.png`），Windows `.ico` 位于 `windows/runner/resources/app_icon.ico`。
+- 桌面窗口图标资源位于 `assets/icons/`（`app_icon.png`、`app_icon_512.png`、`tray_icon.png`），Windows `.ico` 位于 `windows/runner/resources/app_icon.ico`。Linux GTK runner 启动时从随包资源设置窗口图标，并将程序名设为 `musplay`，使 Wayland `app_id` 与 `musplay.desktop` / `musplay.png` 匹配，避免 KDE 等桌面回退为默认 Wayland 图标。
 
 ## 阶段 6 打包与发布（已实现）
 

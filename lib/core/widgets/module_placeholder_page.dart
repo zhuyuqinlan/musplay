@@ -6,7 +6,7 @@ import 'page_scaffold.dart';
 
 /// 尚未实现模块的说明页。
 ///
-/// 明确展示目标阶段与计划能力，不提供任何虚假功能或无效按钮。
+/// 说明模块定位与计划能力，不提供任何虚假功能或无效按钮。
 class ModulePlaceholderPage extends StatelessWidget {
   const ModulePlaceholderPage({
     super.key,
@@ -62,7 +62,7 @@ class ModulePlaceholderPage extends StatelessWidget {
                             ),
                             const SizedBox(height: AppTokens.space1),
                             Text(
-                              '计划于第 ${destination.phase} 阶段实现',
+                              destination.summary,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                               ),
@@ -70,30 +70,11 @@ class ModulePlaceholderPage extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppTokens.space3,
-                          vertical: AppTokens.space2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(
-                            AppTokens.radiusFull,
-                          ),
-                        ),
-                        child: Text(
-                          '阶段 ${destination.phase}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colorScheme.onSecondaryContainer,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: AppTokens.space5),
                   Text(
-                    '当前版本已完成导航与布局基础，该模块的业务功能尚未接入。',
+                    '该模块的功能尚未接入。',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),

@@ -197,10 +197,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('周杰伦 晴天 完整版'), findsOneWidget);
-    expect(find.text('可用音频流'), findsOneWidget);
-    expect(find.text('Hi-Res 无损'), findsOneWidget);
-    expect(find.text('192K'), findsOneWidget);
-    expect(find.text('推荐'), findsOneWidget);
+    expect(find.text('音频播放'), findsOneWidget);
+    expect(find.text('默认选择最佳音质 · Hi-Res 无损'), findsOneWidget);
+    expect(find.textContaining('Hi-Res 无损'), findsWidgets);
     expect(adapter.paths, contains('/x/player/wbi/playurl'));
   });
 
@@ -245,13 +244,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('扫码登录 Bilibili'), findsOneWidget);
+    expect(find.text('扫码登录'), findsOneWidget);
+    expect(find.text('密码登录'), findsWidgets);
+    expect(find.text('短信登录'), findsOneWidget);
     expect(find.byType(QrImageView), findsOneWidget);
-    expect(find.text('请使用 Bilibili 客户端扫码登录'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('返回'));
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('扫码登录 Bilibili'), findsNothing);
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text('密码登录'), findsNothing);
   });
 }

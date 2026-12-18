@@ -44,7 +44,7 @@ class _FakeAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  test('收藏夹、稍后再看与观看历史解析和请求参数', () async {
+  test('收藏夹、收藏与观看历史解析和请求参数', () async {
     final adapter = _FakeAdapter((options) {
       final path = options.uri.path;
       if (path == '/x/web-interface/nav') {
@@ -119,30 +119,7 @@ void main() {
           },
         });
       }
-      if (path == '/x/v2/history/toview') {
-        return _json({
-          'code': 0,
-          'data': {
-            'count': 1,
-            'list': [
-              {
-                'aid': 170001,
-                'title': '稍后再看视频',
-                'pic': '//i0.hdslb.com/pic.jpg',
-                'duration': 242,
-                'progress': 30,
-                'add_at': 1700000000,
-                'videos': [
-                  {'cid': 1001, 'bvid': 'BV1xx411c7mD'},
-                ],
-                'owner': {'mid': 99, 'name': 'UP 主'},
-              },
-            ],
-          },
-        });
-      }
-      if (path == '/x/v2/history/toview/add' ||
-          path == '/x/v2/history/toview/del') {
+      if (path == '/x/v3/fav/resource/deal') {
         return _json({'code': 0, 'data': {}});
       }
       if (path == '/x/web-interface/history/cursor') {
@@ -192,13 +169,7 @@ void main() {
     expect(page.items.single.author, '音乐 UP 主');
     expect(page.items.single.durationSeconds, 242);
 
-    final watchLater = await api.fetchWatchLater();
-    expect(watchLater.single.bvid, 'BV1xx411c7mD');
-    expect(watchLater.single.cid, 1001);
-    expect(watchLater.single.canResume, isTrue);
-
-    await api.addWatchLater(170001);
-    await api.removeWatchLater(170001);
+    await api.addFavorite(aid: 170001, mediaIds: [100]);
 
     final space = await api.fetchSpaceVideos(mid: 99);
     expect(space.items.single.title, '空间投稿');
@@ -222,13 +193,16 @@ void main() {
     );
     expect(itemsRequest.queryParameters['media_id'], 100);
     expect(itemsRequest.queryParameters['pn'], 2);
-    final addRequest = adapter.requests.firstWhere(
-      (r) => r.uri.path == '/x/v2/history/toview/add',
+    final favoriteRequest = adapter.requests.firstWhere(
+      (r) => r.uri.path == '/x/v3/fav/resource/deal',
     );
-    expect(addRequest.method, 'POST');
-    expect(addRequest.data['aid'], 170001);
-    expect(addRequest.data['csrf'], 'csrf-token');
-    expect(addRequest.headers['Cookie'], contains('bili_jct=csrf-token'));
+    expect(favoriteRequest.method, 'POST');
+    expect(favoriteRequest.data['rid'], 170001);
+    expect(favoriteRequest.data['type'], 2);
+    expect(favoriteRequest.data['add_media_ids'], '100');
+    expect(favoriteRequest.data['del_media_ids'], '');
+    expect(favoriteRequest.data['csrf'], 'csrf-token');
+    expect(favoriteRequest.headers['Cookie'], contains('bili_jct=csrf-token'));
     final spaceRequest = adapter.requests.firstWhere(
       (r) => r.uri.path == '/x/space/wbi/arc/search',
     );

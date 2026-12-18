@@ -2,20 +2,25 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/navigation/app_destination.dart';
-import '../../../core/constants/app_constants.dart';
-import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/breakpoints.dart';
 import '../../../core/widgets/page_scaffold.dart';
+import '../../../app/theme/app_colors.dart';
 
-/// 首页：展示项目概览、当前阶段进度与各功能模块入口。
+/// 首页：产品主视觉、使用提示与移动端隐藏模块入口。
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final modules = AppDestination.values
-        .where((destination) => destination != AppDestination.home)
+    final compact = AppBreakpoints.isCompact(MediaQuery.sizeOf(context).width);
+    final extraDestinations = AppDestination.values
+        .where(
+          (destination) =>
+              destination != AppDestination.home && !destination.primary,
+        )
         .toList(growable: false);
 
     return PageScaffold(
@@ -25,36 +30,30 @@ class HomePage extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: AppTokens.space8),
         children: [
           const _HeroCard(),
+          if (compact && extraDestinations.isNotEmpty) ...[
+            const SizedBox(height: AppTokens.space8),
+            Text(
+              '更多入口',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: AppTokens.space3),
+            for (final destination in extraDestinations)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppTokens.space2),
+                child: _DestinationCard(destination: destination),
+              ),
+          ],
           const SizedBox(height: AppTokens.space8),
           Text(
-            '功能模块',
+            '使用提示',
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: AppTokens.space3),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 380,
-              mainAxisExtent: 124,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-            ),
-            itemCount: modules.length,
-            itemBuilder: (context, index) =>
-                _ModuleCard(destination: modules[index]),
-          ),
-          const SizedBox(height: AppTokens.space8),
-          Text(
-            '开发进度',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: AppTokens.space3),
-          const _ProgressCard(),
+          const _TipsCard(),
         ],
       ),
     );
@@ -91,24 +90,6 @@ class _HeroCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppTokens.space2 + 2,
-                  vertical: AppTokens.space1,
-                ),
-                decoration: BoxDecoration(
-                  color: appColors.onAccent.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(AppTokens.radiusFull),
-                ),
-                child: Text(
-                  '阶段 6 · 完整版',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: appColors.onAccent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppTokens.space2 + 2),
               Text(
                 '把 Bilibili 的声音，留在 Musplay。',
                 style: theme.textTheme.headlineSmall?.copyWith(
@@ -119,7 +100,7 @@ class _HeroCard extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Text(
-                  '基于 Flutter 构建的跨平台 Bilibili 音频播放器，支持 Windows、Linux 与 Android，涵盖音乐管理、下载离线播放与平台集成。',
+                  '跨平台 Bilibili 音频播放器，支持 Windows、Linux 与 Android；收藏夹即歌单，支持离线下载。',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: appColors.onAccent.withValues(alpha: 0.82),
                     height: 1.5,
@@ -134,8 +115,8 @@ class _HeroCard extends StatelessWidget {
   }
 }
 
-class _ModuleCard extends StatelessWidget {
-  const _ModuleCard({required this.destination});
+class _DestinationCard extends StatelessWidget {
+  const _DestinationCard({required this.destination});
 
   final AppDestination destination;
 
@@ -151,7 +132,6 @@ class _ModuleCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(AppTokens.space4),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 width: 42,
@@ -171,25 +151,13 @@ class _ModuleCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            destination.label,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '阶段 ${destination.phase}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      destination.label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Text(
                       destination.summary,
                       maxLines: 2,
@@ -202,6 +170,10 @@ class _ModuleCard extends StatelessWidget {
                   ],
                 ),
               ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ],
           ),
         ),
@@ -210,47 +182,31 @@ class _ModuleCard extends StatelessWidget {
   }
 }
 
-class _ProgressCard extends StatelessWidget {
-  const _ProgressCard();
-
-  static const List<(int, String, String)> _phases = [
-    (1, '项目基础', '已完成：工程初始化、依赖、目录结构、主题、响应式布局与导航'),
-    (2, 'Bilibili API', '已完成：网络层、WBI 签名、扫码登录、用户信息、搜索、视频信息与音频流解析'),
-    (3, '播放器', '已完成：统一播放接口、队列、循环/随机、进度/音量/倍速、错误恢复与断点恢复、后台播放与系统媒体控制'),
-    (4, '音乐管理', '已完成：收藏夹、播放列表、历史记录、稍后再看、本地音乐与音频下载管理'),
-    (5, '平台适配', '已完成：系统托盘、关闭到托盘、窗口记忆、桌面通知、快捷键、Mini Player 与 Android 后台播放适配'),
-    (6, '打包与发布', '已完成：Windows / Linux 多架构安装包、Android APK 与 GitHub Actions 自动发版'),
-  ];
+class _TipsCard extends StatelessWidget {
+  const _TipsCard();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tips = <(IconData, String)>[
+      (Icons.search_rounded, '在搜索页输入关键词、BV / AV 号或视频链接即可播放。'),
+      (Icons.bookmarks_rounded, 'Bilibili 收藏夹就是歌单，可直接播放或全部加入队列。'),
+      (Icons.download_done_rounded, '下载或导入的本地音频保存在「下载」页，可离线播放。'),
+    ];
 
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
           children: [
-            for (var i = 0; i < _phases.length; i++) ...[
+            for (var i = 0; i < tips.length; i++) ...[
               if (i > 0) const Divider(indent: 20, endIndent: 20),
               ListTile(
-                leading: Icon(
-                  Icons.check_circle_rounded,
-                  color: colorScheme.primary,
-                ),
+                leading: Icon(tips[i].$1, color: colorScheme.primary),
                 title: Text(
-                  '阶段 ${_phases[i].$1} · ${_phases[i].$2}',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  _phases[i].$3,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    height: 1.4,
-                  ),
+                  tips[i].$2,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
                 ),
               ),
             ],

@@ -2,33 +2,11 @@ import '../../core/storage/library_store.dart';
 import '../models/download_task.dart';
 import '../models/local_library.dart';
 
-/// 本地曲库与下载任务仓库：负责 JSON 读写与数据编解码。
+/// 最近播放、本地音乐与下载任务仓库：负责 JSON 读写与数据编解码。
 class LocalLibraryRepository {
   LocalLibraryRepository(this._store);
 
   final LibraryStore _store;
-
-  List<LocalPlaylist> loadPlaylists() {
-    return [
-      for (final item in _store.readList(LibraryStore.playlistsKey))
-        ?LocalPlaylist.fromJson(item),
-    ];
-  }
-
-  Future<void> savePlaylists(List<LocalPlaylist> playlists) => _store
-      .writeList(LibraryStore.playlistsKey, [for (final p in playlists) p.toJson()]);
-
-  List<StoredTrack> loadFavorites() {
-    return [
-      for (final item in _store.readList(LibraryStore.favoritesKey))
-        ?StoredTrack.fromJson(item),
-    ];
-  }
-
-  Future<void> saveFavorites(List<StoredTrack> favorites) => _store.writeList(
-    LibraryStore.favoritesKey,
-    [for (final track in favorites) track.toJson()],
-  );
 
   List<RecentPlay> loadRecent() {
     return [

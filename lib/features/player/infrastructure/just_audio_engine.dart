@@ -9,7 +9,10 @@ import '../domain/audio_engine.dart';
 /// Android 使用 ExoPlayer；Linux / Windows 通过 just_audio_media_kit 使用
 /// media_kit（libmpv）。队列、循环与随机由 [PlaybackCoordinator] 控制。
 class JustAudioEngine implements AudioEngine {
-  JustAudioEngine({AudioPlayer? player}) : _player = player ?? AudioPlayer() {
+  JustAudioEngine({
+    AudioPlayer? player,
+    this.loadTimeout = const Duration(seconds: 8),
+  }) : _player = player ?? AudioPlayer() {
     _subscriptions.addAll([
       _player.playbackEventStream.listen(_onPlaybackEvent, onError: _onError),
       _player.positionStream.listen((position) {
@@ -37,7 +40,12 @@ class JustAudioEngine implements AudioEngine {
   }
 
   final AudioPlayer _player;
+
+  /// 单次 `setUrl` 加载超时时间，防止底层插件因网络错误不回调而永久等待。
+  final Duration loadTimeout;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
+  Completer<void>? _loadAbort;
+  int _loadGeneration = 0;
   final StreamController<AudioEngineState> _stateController =
       StreamController<AudioEngineState>.broadcast();
 
@@ -98,6 +106,10 @@ class JustAudioEngine implements AudioEngine {
 
   void _onError(Object error, [StackTrace? stackTrace]) {
     if (_disposed) return;
+    final pending = _loadAbort;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete();
+    }
     _hasError = true;
     _status = AudioEngineStatus.error;
     _playing = false;
@@ -112,6 +124,9 @@ class JustAudioEngine implements AudioEngine {
     String url, {
     Map<String, String> headers = const {},
   }) async {
+    final attempt = ++_loadGeneration;
+    final abort = Completer<void>();
+    _loadAbort = abort;
     _hasError = false;
     _errorMessage = null;
     _status = AudioEngineStatus.loading;
@@ -121,15 +136,38 @@ class JustAudioEngine implements AudioEngine {
     _duration = Duration.zero;
     _publish();
     try {
-      final duration = await _player.setUrl(
+      final setUrlFuture = _player.setUrl(
         url,
         headers: headers.isEmpty ? null : headers,
       );
+      final duration = await Future.any<Duration?>([
+        setUrlFuture,
+        abort.future.then<Duration?>(
+          (_) => throw StateError('音频加载已中断'),
+        ),
+        if (loadTimeout > Duration.zero)
+          Future<Duration?>.delayed(
+            loadTimeout,
+            () => throw TimeoutException('加载音频流超时'),
+          ),
+      ]);
+      if (attempt != _loadGeneration) return;
       _duration = duration ?? Duration.zero;
       _publish();
-    } catch (error) {
-      _onError(error);
+    } catch (error, stackTrace) {
+      if (attempt == _loadGeneration) {
+        try {
+          await _player.stop();
+        } catch (_) {
+          // 忽略停止失败
+        }
+        if (!_hasError || _errorMessage == null) {
+          _onError(error, stackTrace);
+        }
+      }
       rethrow;
+    } finally {
+      if (identical(_loadAbort, abort)) _loadAbort = null;
     }
   }
 
@@ -195,6 +233,11 @@ class JustAudioEngine implements AudioEngine {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _loadGeneration++;
+    final pending = _loadAbort;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete();
+    }
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

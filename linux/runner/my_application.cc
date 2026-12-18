@@ -16,6 +16,26 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// 设置窗口图标：优先读取随应用打包的资源，失败时回退到图标主题名称。
+// Wayland 下桌面环境按 xdg_toplevel 的 app_id 匹配同名 .desktop 与图标主题
+// 文件；这里用 `musplay` 与打包的 musplay.desktop / musplay.png 保持一致。
+static void setup_window_icon(GtkWindow* window) {
+  g_autofree gchar* exe_path = g_file_read_link("/proc/self/exe", nullptr);
+  if (exe_path != nullptr) {
+    g_autofree gchar* exe_dir = g_path_get_dirname(exe_path);
+    g_autofree gchar* icon_path = g_build_filename(
+        exe_dir, "data", "flutter_assets", "assets", "icons", "app_icon.png",
+        nullptr);
+    g_autoptr(GError) error = nullptr;
+    if (gtk_window_set_icon_from_file(window, icon_path, &error)) {
+      return;
+    }
+    g_debug("Failed to load window icon %s: %s", icon_path,
+            error != nullptr ? error->message : "unknown error");
+  }
+  gtk_window_set_icon_name(window, APPLICATION_ID);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -34,6 +54,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "Musplay");
+  setup_window_icon(window);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -117,11 +138,10 @@ static void my_application_class_init(MyApplicationClass* klass) {
 static void my_application_init(MyApplication* self) {}
 
 MyApplication* my_application_new() {
-  // Set the program name to the application ID, which helps various systems
-  // like GTK and desktop environments map this running application to its
-  // corresponding .desktop file. This ensures better integration by allowing
-  // the application to be recognized beyond its binary name.
-  g_set_prgname(APPLICATION_ID);
+  // 桌面文件名与图标主题名均为 `musplay`。Wayland 的 xdg_toplevel app_id
+  // 取自程序名（g_get_prgname），必须与 .desktop 文件名一致，否则 KDE 等
+  // 桌面环境无法匹配应用图标，会回退为默认 Wayland 图标。
+  g_set_prgname("musplay");
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",

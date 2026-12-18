@@ -6,11 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/layout/mini_player_controller.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/utils/breakpoints.dart';
+import '../../../data/models/audio_stream.dart';
+import '../application/player_providers.dart';
 import 'player_binding.dart';
 import 'widgets/player_bar.dart' show formatClock;
 import 'widgets/player_controls.dart';
 import 'widgets/player_cover.dart';
 import 'widgets/player_progress.dart';
+import 'widgets/video_comments_panel.dart';
 
 /// 全屏播放页内容（docs/design.md 8.2）。
 ///
@@ -63,6 +66,17 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     // 播放错误时控制行仅保留上一首/下一首，便于跳过坏曲目。
     final showSecondaryControls = !binding.hasError;
 
+    final streamsAsync = item == null || item.isLocal || !compact
+        ? null
+        : ref.watch(
+            playbackStreamsProvider((
+              bvid: item.bvid,
+              aid: item.aid,
+              cid: item.cid,
+            )),
+          );
+    final availableStreams = streamsAsync?.value ?? const <AudioStream>[];
+
     final coverSize = compact
         ? (width - 2 * AppTokens.space8).clamp(0.0, 360.0)
         : AppTokens.coverXl;
@@ -110,17 +124,8 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
             ),
           ),
           const SizedBox(height: AppTokens.space1),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: item?.author ?? '从搜索或视频详情中选择音频开始播放'),
-                if (item != null)
-                  TextSpan(
-                    text: ' · ${item.qualityLabel}',
-                    style: theme.textTheme.labelMedium,
-                  ),
-              ],
-            ),
+          Text(
+            item?.author ?? '从搜索或视频详情中选择音频开始播放',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: compact ? TextAlign.center : TextAlign.start,
@@ -128,6 +133,25 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               color: colorScheme.onSurfaceVariant,
             ),
           ),
+          if (item != null && compact) ...[
+            const SizedBox(height: AppTokens.space2),
+            item.isLocal
+                ? Text(
+                    item.qualityLabel,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                : PlayerQualitySelector(
+                    label: item.qualityLabel,
+                    streams: availableStreams,
+                    selectedStreamId: item.preferredStreamId,
+                    selectedSource: item.preferredSource,
+                    onSelected: binding.hasError
+                        ? null
+                        : binding.setPreferredStream,
+                  ),
+          ],
           if (binding.hasError) ...[
             const SizedBox(height: AppTokens.space4),
             _ErrorBlock(message: state.errorMessage, onRetry: binding.onRetry),
@@ -140,6 +164,14 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       color: colorScheme.onSurfaceVariant,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+
+    // 桌面端：歌曲详情页右侧改为只读 B 站评论区，播放控制统一放在底部播放栏。
+    final commentsBlock = _Reveal(
+      index: 2,
+      revealed: _revealed,
+      child: VideoCommentsPanel(aid: item?.aid ?? 0),
+    );
+
     final progressBlock = _Reveal(
       index: 2,
       revealed: _revealed,
@@ -242,9 +274,10 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         : AppTokens.pagePaddingWide;
     final body = compact
         ? Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const SizedBox(height: AppTokens.space10),
+              const SizedBox(height: AppTokens.space6),
               cover,
               const SizedBox(height: AppTokens.space6),
               titleBlock,
@@ -252,28 +285,26 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               progressBlock,
               const SizedBox(height: AppTokens.space6),
               mainControls,
-              const Spacer(),
+              const SizedBox(height: AppTokens.space6),
               secondaryControls,
-              const SizedBox(height: AppTokens.space4),
+              if (item != null) ...[
+                const SizedBox(height: AppTokens.space6),
+                SizedBox(height: 320, child: commentsBlock),
+              ],
             ],
           )
         : Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              cover,
+              Align(alignment: Alignment.topCenter, child: cover),
               const SizedBox(width: AppTokens.space10),
               Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     titleBlock,
-                    const SizedBox(height: AppTokens.space6),
-                    progressBlock,
-                    const SizedBox(height: AppTokens.space8),
-                    mainControls,
-                    const SizedBox(height: AppTokens.space6),
-                    secondaryControls,
+                    const SizedBox(height: AppTokens.space5),
+                    Expanded(child: commentsBlock),
                   ],
                 ),
               ),
@@ -323,7 +354,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               pagePadding,
               pagePadding,
             ),
-            child: body,
+            child: compact ? SingleChildScrollView(child: body) : body,
           ),
         ],
       ),

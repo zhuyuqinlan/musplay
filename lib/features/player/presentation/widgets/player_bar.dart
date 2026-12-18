@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_tokens.dart';
+import '../../../../data/models/audio_stream.dart';
 import 'player_controls.dart';
 import 'player_cover.dart';
 import 'player_progress.dart';
@@ -36,6 +37,10 @@ class PlayerBar extends StatelessWidget {
     this.shuffle = false,
     this.repeat = PlayerRepeatMode.off,
     this.queueCount,
+    this.qualityLabel,
+    this.qualityStreams = const [],
+    this.selectedStreamId,
+    this.selectedSource,
     this.onTogglePlay,
     this.onPrevious,
     this.onNext,
@@ -43,8 +48,8 @@ class PlayerBar extends StatelessWidget {
     this.onVolumeChanged,
     this.onToggleMute,
     this.onSpeedChanged,
-    this.onToggleShuffle,
-    this.onCycleRepeat,
+    this.onPlaybackModeChanged,
+    this.onStreamSelected,
     this.onOpenQueue,
     this.onOpenFullscreen,
     this.compact = false,
@@ -71,6 +76,12 @@ class PlayerBar extends StatelessWidget {
   /// 队列曲目数；为 null 时不显示角标。
   final int? queueCount;
 
+  /// 当前音质标签与可选音频流（桌面播放栏音质下拉框）。
+  final String? qualityLabel;
+  final List<AudioStream> qualityStreams;
+  final int? selectedStreamId;
+  final AudioSource? selectedSource;
+
   final VoidCallback? onTogglePlay;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -78,8 +89,8 @@ class PlayerBar extends StatelessWidget {
   final ValueChanged<double>? onVolumeChanged;
   final VoidCallback? onToggleMute;
   final ValueChanged<double>? onSpeedChanged;
-  final VoidCallback? onToggleShuffle;
-  final VoidCallback? onCycleRepeat;
+  final ValueChanged<PlayerPlaybackMode>? onPlaybackModeChanged;
+  final ValueChanged<AudioStream>? onStreamSelected;
   final VoidCallback? onOpenQueue;
 
   /// 点击封面/标题打开全屏播放页。
@@ -113,6 +124,10 @@ class PlayerBar extends StatelessWidget {
           final showInlineProgress =
               !compact && width >= AppTokens.playerBarMedium;
           final showVolume = width >= AppTokens.playerBarWide;
+          final showQuality =
+              !compact &&
+              width >= AppTokens.playerBarMedium &&
+              (qualityLabel?.isNotEmpty ?? false);
           final barHeight = compact
               ? AppTokens.playerBarHeightCompact
               : AppTokens.playerBarHeight;
@@ -163,10 +178,14 @@ class PlayerBar extends StatelessWidget {
                       ] else
                         const Spacer(),
                       if (!compact) ...[
-                        PlayerShuffleButton(
+                        PlayerPlaybackModeSelector(
                           shuffle: shuffle,
-                          onPressed: _hasTrack ? onToggleShuffle : null,
+                          repeat: repeat,
+                          onChanged: _hasTrack
+                              ? onPlaybackModeChanged
+                              : null,
                         ),
+                        const SizedBox(width: AppTokens.space2),
                         PlayerIconButton(
                           tooltip: '上一首',
                           icon: Icons.skip_previous_rounded,
@@ -191,10 +210,16 @@ class PlayerBar extends StatelessWidget {
                         onPressed: _hasTrack ? onNext : null,
                       ),
                       if (!compact) ...[
-                        PlayerRepeatButton(
-                          mode: repeat,
-                          onPressed: _hasTrack ? onCycleRepeat : null,
-                        ),
+                        if (showQuality) ...[
+                          const SizedBox(width: AppTokens.space2),
+                          PlayerQualitySelector(
+                            label: qualityLabel!,
+                            streams: qualityStreams,
+                            selectedStreamId: selectedStreamId,
+                            selectedSource: selectedSource,
+                            onSelected: _hasTrack ? onStreamSelected : null,
+                          ),
+                        ],
                         const SizedBox(width: AppTokens.space1),
                         if (showVolume)
                           PlayerVolumeControl(
@@ -202,6 +227,7 @@ class PlayerBar extends StatelessWidget {
                             muted: muted,
                             onChanged: onVolumeChanged,
                             onToggleMute: onToggleMute,
+                            width: AppTokens.playerBarVolumeWidth,
                           ),
                         if (showVolume) const SizedBox(width: AppTokens.space2),
                         if (width >= AppTokens.playerBarMedium)
@@ -278,7 +304,7 @@ class _TrackInfo extends StatelessWidget {
               ),
               const SizedBox(width: AppTokens.space3),
               ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: compact ? 160 : 260),
+                constraints: BoxConstraints(maxWidth: compact ? 160 : 220),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -43,6 +43,24 @@ class PlaybackItem {
 
   String get qualityLabel => preferredQualityLabel ?? '自动音质';
 
+  /// 返回应用了指定音质偏好的新队列项。
+  PlaybackItem withPreferredStream(AudioStream stream) {
+    return PlaybackItem(
+      id: id,
+      title: title,
+      author: author,
+      coverUrl: coverUrl,
+      bvid: bvid,
+      aid: aid,
+      cid: cid,
+      duration: duration,
+      preferredStreamId: stream.id,
+      preferredSource: stream.source,
+      preferredQualityLabel: stream.qualityLabel,
+      localPath: localPath,
+    );
+  }
+
   factory PlaybackItem.fromVideoDetail({
     required VideoDetail detail,
     required AudioStream? selectedStream,

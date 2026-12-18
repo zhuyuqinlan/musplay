@@ -1,4 +1,5 @@
 import '../../core/utils/video_reference.dart';
+import '../models/video_comment.dart';
 import '../models/video_detail.dart';
 import '../models/video_detail_bundle.dart';
 import '../models/video_search_result.dart';
@@ -17,6 +18,16 @@ class VideoRepository {
 
   Future<VideoDetail> getVideoDetail({String? bvid, int? aid}) =>
       videoApi.fetchVideoDetail(bvid: bvid, aid: aid);
+
+  Future<VideoCommentsPage> getVideoComments({
+    required int aid,
+    int page = 1,
+    int pageSize = 20,
+  }) => videoApi.fetchVideoComments(
+    aid: aid,
+    page: page,
+    pageSize: pageSize,
+  );
 
   Future<VideoDetailBundle> getVideoDetailBundle(
     VideoReference reference, {

@@ -9,8 +9,7 @@ enum AppDestination {
     route: '/home',
     icon: Icons.home_outlined,
     selectedIcon: Icons.home_rounded,
-    phase: 1,
-    summary: '项目概览与各功能模块入口',
+    summary: '快捷入口与使用提示',
     primary: true,
   ),
   search(
@@ -18,7 +17,6 @@ enum AppDestination {
     route: '/search',
     icon: Icons.search_outlined,
     selectedIcon: Icons.search_rounded,
-    phase: 2,
     summary: '搜索 Bilibili 视频，支持 BV / AV 号解析',
     primary: true,
   ),
@@ -27,8 +25,7 @@ enum AppDestination {
     route: '/favorites',
     icon: Icons.bookmark_border_rounded,
     selectedIcon: Icons.bookmark_rounded,
-    phase: 4,
-    summary: '浏览 Bilibili 收藏夹与本地收藏',
+    summary: 'Bilibili 收藏夹（即歌单）',
     primary: true,
   ),
   history(
@@ -36,34 +33,22 @@ enum AppDestination {
     route: '/history',
     icon: Icons.history_rounded,
     selectedIcon: Icons.history_rounded,
-    phase: 4,
-    summary: 'Bilibili 历史记录与本地最近播放',
+    summary: '最近播放与 Bilibili 观看历史',
     primary: false,
-  ),
-  playlists(
-    label: '歌单',
-    route: '/playlists',
-    icon: Icons.queue_music_outlined,
-    selectedIcon: Icons.queue_music_rounded,
-    phase: 4,
-    summary: '本地播放列表、稍后再看与批量管理',
-    primary: true,
   ),
   downloads(
     label: '下载',
     route: '/downloads',
     icon: Icons.download_outlined,
     selectedIcon: Icons.download_rounded,
-    phase: 4,
     summary: '音频下载任务与本地音乐',
-    primary: false,
+    primary: true,
   ),
   settings(
     label: '设置',
     route: '/settings',
     icon: Icons.settings_outlined,
     selectedIcon: Icons.settings_rounded,
-    phase: 1,
     summary: '主题外观、关于信息与开源许可',
     primary: true,
   );
@@ -73,7 +58,6 @@ enum AppDestination {
     required this.route,
     required this.icon,
     required this.selectedIcon,
-    required this.phase,
     required this.summary,
     required this.primary,
   });
@@ -82,9 +66,6 @@ enum AppDestination {
   final String route;
   final IconData icon;
   final IconData selectedIcon;
-
-  /// 该模块计划实现的阶段。
-  final int phase;
   final String summary;
 
   /// 是否显示在移动端底部导航栏中，其余模块可从首页入口进入。

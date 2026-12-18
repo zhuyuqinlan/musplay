@@ -9,7 +9,6 @@ import '../../../core/widgets/state_views.dart';
 import '../../../data/models/download_task.dart';
 import '../../../data/models/local_library.dart';
 import '../../library/application/library_actions_controller.dart';
-import '../../library/presentation/add_to_playlist_dialog.dart';
 import '../../library/presentation/library_widgets.dart';
 import '../../playlist/application/local_library_controller.dart';
 import '../application/download_controller.dart';
@@ -56,9 +55,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
                   ),
                 ),
               ),
-              if (tasks.any(
-                (task) => task.status == DownloadStatus.completed,
-              ))
+              if (tasks.any((task) => task.status == DownloadStatus.completed))
                 TextButton(
                   onPressed: () => ref
                       .read(downloadControllerProvider.notifier)
@@ -72,7 +69,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
             const EmptyStateView(
               icon: Icons.download_outlined,
               title: '还没有下载任务',
-              message: '在视频详情页选择音频流后点击「下载」，下载完成后即可离线播放。',
+              message: '在视频详情页点击「下载」，下载完成后即可离线播放。',
             )
           else
             for (final task in tasks) _DownloadTaskCard(task: task),
@@ -272,7 +269,6 @@ class _LocalTrackTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actions = ref.read(libraryActionsProvider);
-    final library = ref.read(localLibraryControllerProvider);
     return LibraryListTile(
       coverUrl: track.coverUrl,
       leadingIcon: Icons.library_music_outlined,
@@ -291,11 +287,6 @@ class _LocalTrackTile extends ConsumerWidget {
           switch (value) {
             case 'queue':
               result = await actions.enqueueStoredTrack(track);
-            case 'favorite':
-              result = await actions.toggleFavoriteTrack(track);
-            case 'playlist':
-              await showAddToPlaylistDialog(context, ref, track);
-              return;
             case 'remove':
               await ref
                   .read(localLibraryControllerProvider.notifier)
@@ -306,14 +297,9 @@ class _LocalTrackTile extends ConsumerWidget {
           }
           if (context.mounted) showActionResult(context, result);
         },
-        itemBuilder: (context) => [
-          const PopupMenuItem(value: 'queue', child: Text('加入队列')),
-          PopupMenuItem(
-            value: 'favorite',
-            child: Text(library.isFavorite(track.id) ? '取消本地收藏' : '收藏到本地'),
-          ),
-          const PopupMenuItem(value: 'playlist', child: Text('添加到歌单')),
-          const PopupMenuItem(value: 'remove', child: Text('从本地音乐移除')),
+        itemBuilder: (context) => const [
+          PopupMenuItem(value: 'queue', child: Text('加入队列')),
+          PopupMenuItem(value: 'remove', child: Text('从本地音乐移除')),
         ],
       ),
     );

@@ -28,7 +28,10 @@ class SettingsStore {
 
   static const String _themeModeKey = 'settings.theme_mode';
   static const String _closeToTrayKey = 'settings.close_to_tray';
-  static const String _desktopNotificationsKey = 'settings.desktop_notifications';
+  static const String _desktopNotificationsKey =
+      'settings.desktop_notifications';
+  static const String _hiddenFavoriteFoldersKey =
+      'settings.hidden_favorite_folders';
 
   /// 读取主题模式原始值，未设置时返回 null。
   String? readThemeMode() => _preferences.getString(_themeModeKey);
@@ -49,6 +52,17 @@ class SettingsStore {
 
   Future<void> writeDesktopNotifications(bool value) =>
       _preferences.setBool(_desktopNotificationsKey, value);
+
+  /// 读取在主页隐藏的 Bilibili 收藏夹 media_id 集合。
+  Set<int> readHiddenFavoriteFolderIds() {
+    final raw =
+        _preferences.getStringList(_hiddenFavoriteFoldersKey) ?? const [];
+    return {for (final value in raw) ?int.tryParse(value)};
+  }
+
+  /// 写入在主页隐藏的 Bilibili 收藏夹 media_id 集合。
+  Future<void> writeHiddenFavoriteFolderIds(Iterable<int> ids) => _preferences
+      .setStringList(_hiddenFavoriteFoldersKey, [for (final id in ids) '$id']);
 }
 
 final settingsStoreProvider = Provider<SettingsStore>(

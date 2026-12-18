@@ -4,11 +4,23 @@ import '../../../data/data_providers.dart';
 import '../../../data/models/auth_state.dart';
 import '../../../data/models/user_content.dart';
 import '../../auth/application/auth_controller.dart';
+import 'favorite_visibility_controller.dart';
+
+/// 收藏夹列表（设置页与主界面共用，仅需登录）。
+final favoriteFoldersProvider =
+    FutureProvider.autoDispose<List<FavoriteFolder>>((ref) async {
+      final auth = await ref.watch(authControllerProvider.future);
+      if (auth is! AuthLoggedIn) return const [];
+      return ref
+          .read(userContentRepositoryProvider)
+          .getFavoriteFolders(auth.user.mid);
+    });
 
 /// 收藏夹页面状态。
 class FavoritesState {
   const FavoritesState({
     this.folders = const [],
+    this.hasAnyFolder = false,
     this.selectedFolderId,
     this.items = const [],
     this.hasMore = false,
@@ -17,7 +29,12 @@ class FavoritesState {
     this.loadMoreError,
   });
 
+  /// 设置中已开启展示的收藏夹。
   final List<FavoriteFolder> folders;
+
+  /// Bilibili 账号下是否存在收藏夹（用于区分「没有收藏夹」与「全部被隐藏」）。
+  final bool hasAnyFolder;
+
   final int? selectedFolderId;
   final List<FavoriteVideo> items;
   final bool hasMore;
@@ -36,6 +53,7 @@ class FavoritesState {
 
   FavoritesState copyWith({
     List<FavoriteFolder>? folders,
+    bool? hasAnyFolder,
     int? selectedFolderId,
     List<FavoriteVideo>? items,
     bool? hasMore,
@@ -46,6 +64,7 @@ class FavoritesState {
   }) {
     return FavoritesState(
       folders: folders ?? this.folders,
+      hasAnyFolder: hasAnyFolder ?? this.hasAnyFolder,
       selectedFolderId: selectedFolderId ?? this.selectedFolderId,
       items: items ?? this.items,
       hasMore: hasMore ?? this.hasMore,
@@ -58,20 +77,30 @@ class FavoritesState {
   }
 }
 
-/// 收藏夹控制器：读取收藏夹列表与分页内容。
+/// 收藏夹控制器：只读取设置中开启展示的收藏夹及其分页内容。
 class FavoritesController extends AsyncNotifier<FavoritesState> {
-  Future<FavoritesState> _load() async {
-    final auth = await ref.watch(authControllerProvider.future);
+  Future<FavoritesState> _fetch(
+    AuthState auth,
+    Set<int> hiddenFolderIds,
+  ) async {
     if (auth is! AuthLoggedIn) return const FavoritesState();
     final repository = ref.read(userContentRepositoryProvider);
-    final folders = await repository.getFavoriteFolders(auth.user.mid);
+    final allFolders = await repository.getFavoriteFolders(auth.user.mid);
+    final folders = List<FavoriteFolder>.unmodifiable(
+      allFolders.where(
+        (folder) => !hiddenFolderIds.contains(folder.mediaId),
+      ),
+    );
     if (folders.isEmpty) {
-      return FavoritesState(folders: List.unmodifiable(folders));
+      return FavoritesState(
+        hasAnyFolder: allFolders.isNotEmpty,
+      );
     }
     final first = folders.first;
     final page = await repository.getFavoriteItems(first.mediaId);
     return FavoritesState(
-      folders: List.unmodifiable(folders),
+      folders: folders,
+      hasAnyFolder: true,
       selectedFolderId: first.mediaId,
       items: List.unmodifiable(page.items),
       hasMore: page.hasMore,
@@ -80,7 +109,11 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
   }
 
   @override
-  Future<FavoritesState> build() => _load();
+  Future<FavoritesState> build() async {
+    final hiddenFolderIds = ref.watch(favoriteVisibilityProvider);
+    final auth = await ref.watch(authControllerProvider.future);
+    return _fetch(auth, hiddenFolderIds);
+  }
 
   Future<void> selectFolder(FavoriteFolder folder) async {
     final current = state.value ?? const FavoritesState();
@@ -108,14 +141,13 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
         current.loadingMore) {
       return;
     }
-    state = AsyncData(current.copyWith(loadingMore: true, clearLoadMoreError: true));
+    state = AsyncData(
+      current.copyWith(loadingMore: true, clearLoadMoreError: true),
+    );
     try {
       final next = await ref
           .read(userContentRepositoryProvider)
-          .getFavoriteItems(
-            current.selectedFolderId!,
-            page: current.page + 1,
-          );
+          .getFavoriteItems(current.selectedFolderId!, page: current.page + 1);
       final seen = current.items
           .map((item) => '${item.bvid}|${item.aid}')
           .toSet();
@@ -133,17 +165,18 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
       );
     } catch (error) {
       state = AsyncData(
-        current.copyWith(
-          loadingMore: false,
-          loadMoreError: error.toString(),
-        ),
+        current.copyWith(loadingMore: false, loadMoreError: error.toString()),
       );
     }
   }
 
   Future<void> refresh() async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(_load);
+    state = await AsyncValue.guard(() async {
+      final hiddenFolderIds = ref.read(favoriteVisibilityProvider);
+      final auth = await ref.read(authControllerProvider.future);
+      return _fetch(auth, hiddenFolderIds);
+    });
   }
 }
 

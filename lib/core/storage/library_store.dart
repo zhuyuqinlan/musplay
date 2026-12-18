@@ -9,8 +9,6 @@ class LibraryStore {
   /// 内存回退实现：用于测试中未注入 SharedPreferences 的场景。
   LibraryStore.memory() : _preferences = null;
 
-  static const String playlistsKey = 'library.playlists';
-  static const String favoritesKey = 'library.favorites';
   static const String recentKey = 'library.recent';
   static const String localTracksKey = 'library.local_tracks';
   static const String downloadsKey = 'library.downloads';

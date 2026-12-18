@@ -101,67 +101,9 @@ class StoredTrack {
       preferredQualityLabel: json['preferredQualityLabel'] is String
           ? json['preferredQualityLabel'] as String
           : null,
-      localPath: json['localPath'] is String ? json['localPath'] as String : null,
-    );
-  }
-}
-
-/// 本地播放列表。
-class LocalPlaylist {
-  const LocalPlaylist({
-    required this.id,
-    required this.name,
-    required this.createdAtMs,
-    required this.updatedAtMs,
-    required this.tracks,
-  });
-
-  final String id;
-  final String name;
-  final int createdAtMs;
-  final int updatedAtMs;
-  final List<StoredTrack> tracks;
-
-  LocalPlaylist copyWith({
-    String? name,
-    int? updatedAtMs,
-    List<StoredTrack>? tracks,
-  }) {
-    return LocalPlaylist(
-      id: id,
-      name: name ?? this.name,
-      createdAtMs: createdAtMs,
-      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
-      tracks: tracks ?? this.tracks,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'createdAtMs': createdAtMs,
-    'updatedAtMs': updatedAtMs,
-    'tracks': tracks.map((track) => track.toJson()).toList(),
-  };
-
-  static LocalPlaylist? fromJson(dynamic json) {
-    if (json is! Map) return null;
-    final id = json['id'];
-    if (id is! String || id.isEmpty) return null;
-    final rawTracks = json['tracks'];
-    final tracks = <StoredTrack>[];
-    if (rawTracks is List) {
-      for (final item in rawTracks) {
-        final track = StoredTrack.fromJson(item);
-        if (track != null) tracks.add(track);
-      }
-    }
-    return LocalPlaylist(
-      id: id,
-      name: json['name'] is String ? json['name'] as String : '未命名歌单',
-      createdAtMs: json['createdAtMs'] is int ? json['createdAtMs'] as int : 0,
-      updatedAtMs: json['updatedAtMs'] is int ? json['updatedAtMs'] as int : 0,
-      tracks: List.unmodifiable(tracks),
+      localPath: json['localPath'] is String
+          ? json['localPath'] as String
+          : null,
     );
   }
 }

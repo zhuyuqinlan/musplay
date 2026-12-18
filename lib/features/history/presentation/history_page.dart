@@ -10,7 +10,6 @@ import '../../../data/models/auth_state.dart';
 import '../../../data/models/user_content.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../library/application/library_actions_controller.dart';
-import '../../library/presentation/add_to_playlist_dialog.dart';
 import '../../library/presentation/library_widgets.dart';
 import '../../playlist/application/local_library_controller.dart';
 import '../application/history_controller.dart';
@@ -138,29 +137,12 @@ class _RecentHistoryView extends ConsumerWidget {
                   tooltip: '更多操作',
                   icon: const Icon(Icons.more_vert_rounded),
                   onSelected: (value) async {
-                    ActionResult result;
-                    switch (value) {
-                      case 'queue':
-                        result = await actions.enqueueStoredTrack(track);
-                      case 'playlist':
-                        await showAddToPlaylistDialog(context, ref, track);
-                        return;
-                      case 'favorite':
-                        result = await actions.toggleFavoriteTrack(track);
-                      default:
-                        return;
-                    }
+                    if (value != 'queue') return;
+                    final result = await actions.enqueueStoredTrack(track);
                     if (context.mounted) showActionResult(context, result);
                   },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'queue', child: Text('加入队列')),
-                    const PopupMenuItem(value: 'playlist', child: Text('添加到歌单')),
-                    PopupMenuItem(
-                      value: 'favorite',
-                      child: Text(
-                        library.isFavorite(track.id) ? '取消本地收藏' : '收藏到本地',
-                      ),
-                    ),
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'queue', child: Text('加入队列')),
                   ],
                 ),
               );
@@ -176,7 +158,7 @@ class _RecentHistoryView extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清空最近播放？'),
-        content: const Text('将清除本机保存的最近播放记录，不影响播放列表与收藏。'),
+        content: const Text('将清除本机保存的最近播放记录。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -245,9 +227,8 @@ class _BilibiliHistoryView extends ConsumerWidget {
                   return _HistoryLoadMoreFooter(
                     loading: state.loadingMore,
                     errorMessage: state.loadMoreError,
-                    onTap: () => ref
-                        .read(historyControllerProvider.notifier)
-                        .loadMore(),
+                    onTap: () =>
+                        ref.read(historyControllerProvider.notifier).loadMore(),
                   );
                 }
                 return _HistoryTile(item: state.items[index]);
@@ -286,35 +267,12 @@ class _HistoryTile extends ConsumerWidget {
           ActionResult result;
           switch (value) {
             case 'play':
-              result = await actions.playEntry(
-                bvid: item.bvid,
-                aid: item.aid,
-              );
+              result = await actions.playEntry(bvid: item.bvid, aid: item.aid);
             case 'queue':
               result = await actions.enqueueEntry(
                 bvid: item.bvid,
                 aid: item.aid,
               );
-            case 'favorite':
-              result = await actions.toggleFavoriteEntry(
-                bvid: item.bvid,
-                aid: item.aid,
-              );
-            case 'watchLater':
-              result = await actions.addEntryToWatchLater(aid: item.aid);
-            case 'playlist':
-              try {
-                final track = await actions.resolveTrack(
-                  bvid: item.bvid,
-                  aid: item.aid,
-                );
-                if (context.mounted) {
-                  await showAddToPlaylistDialog(context, ref, track);
-                }
-                return;
-              } catch (error) {
-                result = ActionResult.failure(errorMessageFor(error));
-              }
             default:
               return;
           }
@@ -323,9 +281,6 @@ class _HistoryTile extends ConsumerWidget {
         itemBuilder: (context) => const [
           PopupMenuItem(value: 'play', child: Text('立即播放')),
           PopupMenuItem(value: 'queue', child: Text('加入队列')),
-          PopupMenuItem(value: 'favorite', child: Text('收藏到本地')),
-          PopupMenuItem(value: 'watchLater', child: Text('加入稍后再看')),
-          PopupMenuItem(value: 'playlist', child: Text('添加到歌单')),
         ],
       ),
     );

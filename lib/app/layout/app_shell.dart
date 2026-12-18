@@ -7,6 +7,7 @@ import '../../app/theme/app_tokens.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/bilibili_constants.dart';
 import '../../core/utils/breakpoints.dart';
+import '../../data/models/audio_stream.dart';
 import '../../data/models/auth_state.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/presentation/logout_confirm.dart';
@@ -64,6 +65,15 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
 
   void _toggleQueue() => setState(() => _queueOpen = !_queueOpen);
 
+  /// 点击侧边导航时收起歌曲详情页与队列面板，并回到对应页面。
+  void _closeOverlaysForNavigation() {
+    if (!_fullscreenOpen && !_queueOpen) return;
+    setState(() {
+      _fullscreenOpen = false;
+      _queueOpen = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -120,7 +130,10 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
     return Scaffold(
       body: Row(
         children: [
-          _Sidebar(navigationShell: widget.navigationShell),
+          _Sidebar(
+            navigationShell: widget.navigationShell,
+            onCloseOverlay: _closeOverlaysForNavigation,
+          ),
           VerticalDivider(
             width: 1,
             color: colorScheme.outlineVariant.withValues(alpha: 0.4),
@@ -202,6 +215,16 @@ class _PlayerBarHost extends ConsumerWidget {
     final binding = watchPlayerBinding(ref);
     final state = binding.state;
     final item = state.currentItem;
+    final streamsAsync = item == null || item.isLocal
+        ? null
+        : ref.watch(
+            playbackStreamsProvider((
+              bvid: item.bvid,
+              aid: item.aid,
+              cid: item.cid,
+            )),
+          );
+    final streams = streamsAsync?.value ?? const <AudioStream>[];
 
     return PlayerBar(
       title: item?.title,
@@ -217,6 +240,10 @@ class _PlayerBarHost extends ConsumerWidget {
       speed: state.speed,
       shuffle: state.shuffle,
       repeat: binding.repeatMode,
+      qualityLabel: item == null || item.isLocal ? null : item.qualityLabel,
+      qualityStreams: streams,
+      selectedStreamId: item?.preferredStreamId,
+      selectedSource: item?.preferredSource,
       queueCount: state.queue.length,
       onTogglePlay: binding.onTogglePlay,
       onPrevious: binding.onPrevious,
@@ -225,8 +252,10 @@ class _PlayerBarHost extends ConsumerWidget {
       onVolumeChanged: binding.hasTrack ? binding.setVolume : null,
       onToggleMute: binding.hasTrack ? binding.toggleMute : null,
       onSpeedChanged: binding.hasTrack ? binding.setSpeed : null,
-      onToggleShuffle: binding.hasTrack ? binding.toggleShuffle : null,
-      onCycleRepeat: binding.hasTrack ? binding.cycleRepeat : null,
+      onPlaybackModeChanged: binding.onPlaybackModeChanged,
+      onStreamSelected: binding.hasTrack && !binding.hasError
+          ? binding.setPreferredStream
+          : null,
       onOpenQueue: binding.hasTrack ? onOpenQueue : null,
       onOpenFullscreen: binding.hasTrack ? onOpenFullscreen : null,
     );
@@ -234,9 +263,13 @@ class _PlayerBarHost extends ConsumerWidget {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.navigationShell});
+  const _Sidebar({
+    required this.navigationShell,
+    required this.onCloseOverlay,
+  });
 
   final StatefulNavigationShell navigationShell;
+  final VoidCallback onCloseOverlay;
 
   @override
   Widget build(BuildContext context) {
@@ -313,23 +346,30 @@ class _Sidebar extends StatelessWidget {
                         destination: destination,
                         selected:
                             navigationShell.currentIndex == destination.index,
-                        onTap: () => navigationShell.goBranch(
-                          destination.index,
-                          initialLocation:
-                              navigationShell.currentIndex == destination.index,
-                        ),
+                        onTap: () {
+                          onCloseOverlay();
+                          navigationShell.goBranch(
+                            destination.index,
+                            initialLocation:
+                                navigationShell.currentIndex ==
+                                destination.index,
+                          );
+                        },
                       ),
                     ),
                 ],
               ),
             ),
             _AccountFooter(
-              onOpenAccount: () => navigationShell.goBranch(
-                AppDestination.settings.index,
-                initialLocation:
-                    navigationShell.currentIndex ==
-                    AppDestination.settings.index,
-              ),
+              onOpenAccount: () {
+                onCloseOverlay();
+                navigationShell.goBranch(
+                  AppDestination.settings.index,
+                  initialLocation:
+                      navigationShell.currentIndex ==
+                      AppDestination.settings.index,
+                );
+              },
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -339,7 +379,7 @@ class _Sidebar extends StatelessWidget {
                 AppTokens.space4,
               ),
               child: Text(
-                'v${AppConstants.appVersion} · 阶段 3',
+                'v${AppConstants.appVersion}',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),

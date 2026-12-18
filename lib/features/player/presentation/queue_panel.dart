@@ -345,7 +345,7 @@ class _EmptyQueue extends StatelessWidget {
             Text('队列是空的', style: theme.textTheme.titleMedium),
             const SizedBox(height: AppTokens.space1),
             Text(
-              '在视频详情页选择音频流后点「加入队列」',
+              '在视频详情页点「加入队列」',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
