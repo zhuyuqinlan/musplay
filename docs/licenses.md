@@ -57,7 +57,7 @@
 
 - **libmpv / FFmpeg 原生库（Linux，已随应用分发）**：
   - 版本：`libmpv-r29`（mpv 0.42.0、FFmpeg 9.0.3 等），来源：`https://github.com/ales-drnz/mpv_audio_kit/releases/tag/libmpv-r29`，由 `https://github.com/ales-drnz/libmpv-scripts`（commit `3fbfc862975b740732bf57ede0199f110708f88d`）以 LGPL 构建，许可证为 **LGPL-3.0-or-later**。
-  - 固定校验：`libmpv_linux-x86_64.so` SHA-256 `566156c41224a8616996092008540c731d040e7be755a8e631de63a730c14b51`；`libmpv_linux-aarch64.so` SHA-256 `2a06f5afc251c2f6f0a9984cd3b537d5bbf98bc2e9bfeebd3b7de4f161cff1cd`；`libmpv_windows-x86_64.dll` SHA-256 `0a3bf84ee627c38760c52f65bf9a5d901ed0a0464d460638a03740f6d51705fb`；`libmpv_windows-arm64.dll` SHA-256 `2bc17028aaf8892c90a83165565be6b8f8fc69dbdb21141f1d9ad596068af131`。
+  - 固定校验：`libmpv_linux-x86_64.so` SHA-256 `566156c41224a8616996092008540c731d040e7be755a8e631de63a730c14b51`；`libmpv_linux-aarch64.so` SHA-256 `2a06f5afc251c2f6f0a9984cd3b537d5bbf98bc2e9bfeebd3b7de4f161cff1cd`；`libmpv_windows-x86_64.dll` SHA-256 `0a3bf84ee627c38760c52f65bf9a5d901ed0a0466d460638a03740f6d51705fb`；`libmpv_windows-arm64.dll` SHA-256 `2bc17028aaf8892c90a83165565be6b8f8fc69dbdb21141f1d9ad596068af131`。
   - Windows 的 `libmpv-2.dll` 由 `windows/libmpv.cmake` 在构建时下载并校验 SHA-256，替换 `media_kit_libs_windows_audio` 自带的旧版 x64 库，同时支持 amd64 与 arm64。
   - 许可证文本与源码说明已随仓库保存在 `third_party/libmpv/README.txt`、`third_party/libmpv/THIRD_PARTY_LICENSES.txt`（由 `main()` 注册到 Flutter `LicenseRegistry`，在应用「开源许可」页展示）。
   - 合规方式：libmpv 作为独立动态库（`bundle/lib/libmpv.so.2`）加载，用户可替换为自行构建的版本；源码获取方式见 `third_party/libmpv/README.txt`（包含上游源码地址与 SHA-256 固定信息）。Musplay 原创代码保持 MIT License。

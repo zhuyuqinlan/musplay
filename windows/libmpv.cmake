@@ -13,7 +13,7 @@ string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _musplay_arch)
 if(_musplay_arch MATCHES "^(amd64|x86_64|x64)$")
   set(MUSPLAY_LIBMPV_ASSET "libmpv_windows-x86_64.dll")
   set(MUSPLAY_LIBMPV_SHA256
-    "0a3bf84ee627c38760c52f65bf9a5d901ed0a0464d460638a03740f6d51705fb")
+    "0a3bf84ee627c38760c52f65bf9a5d901ed0a0466d460638a03740f6d51705fb")
 elseif(_musplay_arch MATCHES "^(arm64|aarch64)$")
   set(MUSPLAY_LIBMPV_ASSET "libmpv_windows-arm64.dll")
   set(MUSPLAY_LIBMPV_SHA256
