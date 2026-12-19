@@ -1,5 +1,7 @@
 # 开发进度
 
+> 本文按时间记录各阶段实施过程；早期阶段的页面、导航与功能可能已在后续更新中调整，当前实现以 `README.md`、`docs/architecture.md` 与 `docs/design.md` 为准。
+
 ## 阶段 1：项目基础（已完成）
 
 完成日期：2026-12-18
@@ -205,7 +207,7 @@
 - 移除下载入口与下载页：删除 `AppDestination.downloads`、`DownloadsPage`、视频详情页下载按钮及 `file_selector` 本地导入依赖。
 - 收藏夹离线缓存：新增 `CacheTask` / `CacheController`（`features/cache`）与缓存目录 `audio_cache`；收藏夹歌曲右侧提供缓存按钮，支持进度、暂停 / 继续、失败重试与已缓存离线播放；设置页新增「清理所有缓存」按钮（二次确认）。
 - 收藏夹离线列表：`FavoritesCacheRepository` 持久化收藏夹与各收藏夹已加载歌曲快照；`FavoritesController` 联网成功后写入快照，断网时回退展示并标记离线提示；`AuthRepository` 缓存用户资料，断网时恢复本地登录态；`LibraryActions` 播放 / 入队时优先使用已缓存本地文件。
-- 登录页保持 git HEAD 原始实现：扫码 / 密码 / 短信三种登录方式与原始登录面板布局均未改动（不保留本次任务中对登录页的布局调整）。
+- 登录页在该次调整中未改动；后续版本已将界面收敛为仅支持扫码登录（数据层保留密码 / 短信接口）。
 - 验证：`flutter analyze` 无问题；`flutter test` 全部通过（新增缓存控制器 / 命名、收藏夹离线快照与离线播放、设置页清理缓存、认证离线回退测试）。
 
 ### 收藏夹 JSON 存储与自动缓存调整（2026-12-19）
@@ -251,3 +253,21 @@
 - Linux runner 增加 GTK 顶层窗口 `map-event` 处理：窗口从托盘隐藏后重新显示时，强制 Flutter 视图叶子控件重新分配尺寸，使 `FlViewRendererSubsurface` 在新 `wl_surface` 上重建子表面，修复 Flutter 3.50 Wayland 下隐藏 / 重新显示后画面全黑、必须手动调整窗口大小才恢复的问题（参考 flutter/flutter#197519）。
 - 新增 `test/platform/desktop/global_hotkey_registrar_test.dart` 覆盖稳定注册键、动作描述、原生键码加速器与错误映射。
 - 验证：`flutter analyze` 无问题；`flutter test` 全部通过（122 个测试）；`flutter build linux --debug` 成功。
+
+### v1.0.0 正式版（2026-12-19）
+
+- 版本号更新为 `1.0.0+7`，`AppConstants.appVersion` 为 `1.0.0`；打包脚本与 README 示例版本同步；发布标签 `v1.0.0`。
+- 界面收敛为仅扫码登录（桌面弹窗 / 移动端 `/login` 页）。
+- 收藏夹离线缓存改为统一应用数据目录下的 `favorites.json` 与按收藏夹分目录的缩略图 / 音频文件；播放收藏夹歌曲自动缓存，设置页可清理全部离线音频与任务记录。
+- 新增播放队列本地持久化（`SharedPreferencesPlaybackQueueStore`，重启恢复队列、当前曲目与随机 / 循环模式且不自动播放）；搜索候选词支持 Tab / Shift+Tab 切换；视频评论区支持内联自定义表情渲染。
+- 桌面全局快捷键改为直接使用 `nativeapi`，以动作 ID 作为稳定注册键并清理 KDE 历史动作；修复 Linux Wayland 下从托盘恢复窗口黑屏。
+
+### v1.0.1（2026-12-19）
+
+- 版本号更新为 `1.0.1+8`，`AppConstants.appVersion` 为 `1.0.1`，Windows 安装脚本与 README 示例同步；发布标签 `v1.0.1`。
+- 播放器统一使用接口返回的最佳音质（移除音质选择器与 `setPreferredStream`）；协调器重构失败处理（首次失败立即刷新一次，随后退避重试，连续失败 3 次或单曲队列直接进入错误态）；修复随机模式下 `addToQueue(playNext: true)` / `removeAt` 的队列顺序维护。
+- `LibraryActions` 支持总览详情 bundle 直接播放 / 入队 / 下一首播放与本地缓存优先；收藏夹页点击歌曲即以当前已加载列表为队列从该曲目播放，「播放全部」从第一首播放整个收藏夹；历史页最近播放支持「播放全部」「清空记录」与下一首播放。
+- 视频详情页改为默认最佳音质直接播放，底部展示只读评论区；详情页 / 空间页 / 登录页以根路由全屏展示。
+- `MusplayAudioHandler` 仅在媒体项、队列或播放状态实质变化时发布更新，系统控件精简为上一首 / 播放暂停 / 下一首；封面优先使用本地缓存并附带请求头，Android 通知使用 `#6E56CF`、封面下采样 512px、暂停时保持前台服务与媒体通知。
+- `android/app/build.gradle.kts` 在配置 release 签名时让 debug 构建复用同一签名；移除已废弃的音质选择测试。
+- 验证：`flutter analyze` 无问题；`flutter test` 全部通过（127 个测试）。

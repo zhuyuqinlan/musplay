@@ -1,6 +1,6 @@
 # 第三方依赖许可证审计
 
-审计日期：2026-12-18
+审计日期：2026-12-18（v1.0.1 依赖复核：2026-12-19）
 审计方式：检查 `pubspec.lock` 中每个包的本地缓存 `LICENSE` 文件。
 
 ## 直接依赖
@@ -22,7 +22,7 @@
 | `just_audio_media_kit` | 2.1.0 | Unlicense（公有领域） | 是 |
 | `media_kit` | 1.2.6 | MIT（Copyright 2021 Hitesh Kumar Saini） | 是 |
 | `media_kit_libs_linux` | 1.2.1 | MIT（不打包 libmpv） | 是 |
-| `media_kit_libs_windows_audio` | 1.0.9 | MIT（随构建下载并打包 libmpv-2.dll） | 是 |
+| `media_kit_libs_windows_audio` | 1.0.9 | MIT（随构建下载 libmpv-2.dll；最终由 `windows/libmpv.cmake` 替换为统一校验的 `libmpv-r29`） | 是 |
 | `audio_service` | 0.18.19 | MIT（Copyright 2018-2021 Ryan Heise） | 是 |
 | `audio_service_mpris` | 0.2.1 | MIT（Copyright 2023 Boris Drazhzhov） | 是 |
 | `audio_service_win` | 0.1.0 | MIT（Copyright 2025 Hemant KArya） | 是 |

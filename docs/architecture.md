@@ -32,7 +32,7 @@ core (网络、存储、常量、工具)  +  platform (平台 Adapter)
 
 - `app/app.dart`：应用根组件，注入主题、路由与本地化。
 - `app/router.dart`：GoRouter 配置，使用 `StatefulShellRoute.indexedStack` 保留各 Tab 状态。
-- `app/navigation/app_destination.dart`：导航目标单一来源（标签、路由、图标、目标阶段、移动端是否显示）。
+- `app/navigation/app_destination.dart`：导航目标单一来源（标签、路由、图标、选中图标、摘要与 `primary` 标记）。
 - `app/layout/app_shell.dart`：响应式外壳。
   - 宽度 ≥ 840：侧边栏 + 内容区 + 底部播放栏（桌面端）。
   - 宽度 < 840：内容区 + 底部 `NavigationBar`（移动端）。
@@ -41,9 +41,9 @@ core (网络、存储、常量、工具)  +  platform (平台 Adapter)
 ### core/
 
 - `core/constants`：应用常量。
-- `core/storage`：本地存储封装。当前通过 `SettingsStore` 封装 `SharedPreferences`，仅暴露原始值读写；主题模式状态由 `features/settings/application/theme_mode_controller.dart` 管理。
-- `core/utils`：响应式断点等通用工具。
-- `core/widgets`：通用组件（页面骨架、模块占位说明页）。
+- `core/storage`：本地存储封装。`SettingsStore` 封装 `SharedPreferences` 中主题模式、关闭到托盘、隐藏收藏夹与全局快捷键等设置项；`LibraryStore` 保存最近播放与缓存任务元数据；主题模式状态由 `features/settings/application/theme_mode_controller.dart` 管理。
+- `core/utils`：响应式断点、`video_reference`（BV / AV / 链接解析）、`error_message`、`rsa_public_key`、`bundled_libmpv`。
+- `core/widgets`：通用组件（`PageScaffold`、加载 / 空 / 错误状态视图等）。
 - `core/network`：阶段 2 引入，封装 Dio 实例、Cookie、WBI 签名、统一响应与错误。
 
 ### data/
@@ -67,11 +67,10 @@ features/<feature>/
 
 ### platform/
 
-- `platform/windows/`：系统托盘、窗口管理、全局媒体按键、通知。
-- `platform/linux/`：Wayland 优先、X11 兼容；评估 MPRIS 2.0（D-Bus）与 KDE Plasma 集成；避免仅支持 X11 的方案。
-- `platform/android/`：后台播放服务、MediaSession、音频焦点、耳机按键。
-
-平台能力通过统一接口（如 `PlatformIntegration`）暴露，由各平台实现，业务层不直接 import 平台插件。
+- `platform/desktop/desktop_integration.dart`：窗口尺寸 / 位置记忆、系统托盘、关闭到托盘（仅 Linux / Windows 初始化）。
+- `platform/desktop/global_hotkey.dart` / `global_hotkey_registrar.dart`：桌面全局快捷键模型与注册器（`nativeapi` 的 Windows `RegisterHotKey` / Linux X11 `XGrabKey` / Wayland `GlobalShortcuts` Portal，`dbus` 清理 KDE 历史动作）。
+- `platform/captcha_browser_solver.dart` / `external_url_launcher.dart`：验证码浏览器求解与外部链接打开的基础设施（数据层接口保留；当前界面仅开放扫码登录）。
+- 业务层不直接 import 平台插件；桌面集成在 `main()` 中按平台条件初始化，移动端通过 `audio_service` / `audio_session` 处理后台播放与音频焦点。
 
 ## 状态管理约定
 
@@ -123,25 +122,26 @@ features/<feature>/
 | Windows | `just_audio` + `just_audio_media_kit`（media_kit / libmpv） | `audio_service` + `audio_service_win`（WinRT SMTC） |
 
 - 不使用 just_audio 的播放列表 / 引擎层 shuffle / gapless；每次只加载单个音频源，队列、循环、随机全部由 `PlaybackCoordinator` 控制，规避桌面后端差异。
-- 播放队列通过 `PlaybackQueueStore`（`SharedPreferencesPlaybackQueueStore`）持久化队列项、当前曲目、随机与循环模式，Android 与桌面端重启后自动恢复上次播放列表（保持暂停，不自动播放）。
+- 播放队列通过 `PlaybackQueueStore`（`SharedPreferencesPlaybackQueueStore`）持久化队列项、当前曲目、随机与循环模式，Android 与桌面端重启后自动恢复上次播放列表（保持空闲，不自动加载 / 播放）。
 - 不使用 `StreamAudioSource`（media_kit 后端不支持）；使用 `AudioSource.uri` 并传入 `Referer` / `User-Agent`。
-- 桌面 libmpv 由应用自带：Linux 由 `linux/libmpv.cmake` 在构建时下载并校验 LGPL `libmpv-r29`，安装到 `bundle/lib/libmpv.so.2`；Windows 由 `media_kit_libs_windows_audio` 打包 `libmpv-2.dll`。运行时 `findBundledLibmpv()` 定位随包库并传给 `JustAudioMediaKit.ensureInitialized(libmpv: ...)`，不依赖系统安装 mpv / libmpv。
-- `main()` 中初始化顺序：注册 libmpv 许可证（`LicenseRegistry`）→ `JustAudioMediaKit.ensureInitialized(linux: true, windows: true, libmpv: findBundledLibmpv())` → `AudioSessionConfiguration.music()` → 创建协调器 → `AudioService.init(MusplayAudioHandler)`；桌面引擎初始化失败时记录错误并通过 `engineInitErrorProvider` 传入协调器，界面显示可读错误而不崩溃。
+- 桌面 libmpv 由应用自带：Linux 由 `linux/libmpv.cmake` 在构建时下载并校验 LGPL `libmpv-r29`，安装到 `bundle/lib/libmpv.so.2`；Windows 由 `windows/libmpv.cmake` 下载并校验对应架构的 `libmpv-2.dll`（替换 `media_kit_libs_windows_audio` 自带的旧库）。运行时 `findBundledLibmpv()` 定位随包库并传给 `JustAudioMediaKit.ensureInitialized(libmpv: ...)`，不依赖系统安装 mpv / libmpv。
+- `main()` 中初始化顺序：注册 libmpv 许可证（`LicenseRegistry`）→ `JustAudioMediaKit.ensureInitialized(linux: true, windows: true, libmpv: findBundledLibmpv())` → 创建 `ProviderContainer` → `AudioSessionConfiguration.music()` → 读取协调器并 `AudioService.init(MusplayAudioHandler)` → `runApp` → 桌面端注册全局快捷键并初始化 `DesktopIntegration`；桌面引擎初始化失败时记录错误并通过 `engineInitErrorProvider` 传入协调器，界面显示可读错误而不崩溃。
+- Android `AudioServiceConfig` 指定通知颜色 `#6E56CF`、`androidStopForegroundOnPause: false` 与 512px 封面下采样，暂停时保留前台服务与媒体通知。
 - 全部组件运行在主 isolate（audio_service 0.18 默认行为，`audio_service_mpris` 纯 Dart D-Bus 实现要求主 isolate）。
 
 ### 分层
 
 - `features/player/domain/audio_engine.dart`：统一引擎接口 `AudioEngine`（`load(url, headers)`、`play`、`pause`、`seek`、`setVolume`、`setSpeed`、`stop`、`dispose` + `state` / `stateStream`）与 `AudioEngineState`。
 - `features/player/infrastructure/just_audio_engine.dart`：`JustAudioEngine` 基于 just_audio，订阅 `playbackEventStream`、`positionStream`、`durationStream`、`bufferedPositionStream`、`volumeStream`、`speedStream`、`errorStream`，映射为统一状态；错误同时通过状态流与 `load` 异常暴露。
-- `features/player/domain/playback_item.dart`：队列项只保存视频引用（`bvid` / `aid` / `cid`、标题、UP 主、封面、时长）与本地缓存信息，不保存会过期的 URL。
+- `features/player/domain/playback_item.dart`：队列项只保存视频引用（`bvid` / `aid` / `cid`、标题、UP 主、封面、时长）、`coverPath`、`localPath` 与 `favoriteFolderId` 等本地缓存信息，不保存会过期的 URL。
 - `features/player/application/playback_coordinator.dart`：纯 Dart 播放协调器（可单测），持有队列、当前曲目、循环 / 随机模式、音量 / 倍速与错误状态：
-  - 队列操作（遵循主流播放器语义）：列表播放入口用 `playQueue(items, startIndex)` 以整个列表为上下文；`playItem` 替换为单曲队列；`addToQueue` 追加去重，`playNext` 插入当前曲目之后（已存在则移动）；`removeAt` 支持移除当前曲目并自动切到下一首；`clearQueue`、`playAt`、`next`、`previous`。
+  - 队列操作（遵循主流播放器语义）：列表播放入口用 `playQueue(items, startIndex)` 以整个列表为上下文；`playItem` 委托为单曲队列；`addToQueue(item, playNext: ...)` 追加去重，`playNext` 插入当前曲目之后（已存在则移动，随机模式下同步调整随机序列）；`removeAt` 支持移除当前曲目并自动切到下一首；`clearQueue`、`playAt`、`next`、`previous`（播放超过 3 秒时先回到开头）。
   - 播放控制：`togglePlayPause`、`play`、`pause`、`stop`、`seek`、`setVolume`、`setSpeed`、`setRepeatMode`、`setShuffle`、`retry`。
-  - 失败处理顺序：解析当前最佳音质音频流 → 逐个尝试候选地址（主地址 + backupUrl，单次加载带超时保护并支持错误流快速中断）→ 首次失败立即强制刷新 playurl 一次 → 退避等待后自动重试（默认最多 3 次）→ 连续失败自动跳过下一首，连续失败 3 次后进入错误态。
+  - 失败处理顺序：解析当前最佳音质音频流 → 逐个尝试候选地址（主地址 + backupUrl，单次加载带超时保护）→ 首次失败立即强制刷新 playurl 一次 → 退避等待后自动重试（默认最多 3 次）→ 连续失败自动跳过下一首，连续失败 3 次或队列仅 1 首时进入错误态并保留最近一次错误原因。
   - 运行时错误（如长时间播放后地址过期 / 网络波动）：强制刷新音频流，从原位置按退避策略自动重试（默认最多 3 次）；重试期间保持加载态，避免底层加载挂起导致永久加载。
   - 加载使用递增代数计数丢弃过期加载 / 完成 / 错误事件，避免自动切歌竞态。
   - 断点恢复：`PlaybackPositionStore`（`SharedPreferencesPlaybackPositionStore`）记录每首曲目进度；暂停 / 切换时保存，重新加载时在 5 秒以上且距结尾 5 秒以上时从断点继续。
-- `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。仅在媒体项、队列或播放状态实质变化时发布更新，播放进度由系统按 `updatePosition` / `speed` / `updateTime` 外推；媒体项提供标题 / UP 主、时长与封面（本地缓存封面优先，远程封面附带 B 站请求头），供 Android 下拉媒体控制卡片与厂商灵动胶囊读取。
+- `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。仅在媒体项、队列或播放状态实质变化时发布更新，播放中进度由系统按 `updatePosition` / `speed` / `updateTime` 外推（仅明显跳变或暂停 seek 时同步）；系统控件只暴露上一首 / 播放暂停 / 下一首，不提供停止；媒体项提供标题 / UP 主、时长与封面（本地缓存封面优先，远程封面附带 B 站请求头），供 Android 下拉媒体控制卡片与厂商灵动胶囊读取。
 - `features/player/application/player_providers.dart`：`playbackCoordinatorProvider`、`playerStateProvider`（StreamProvider 快照桥接，Riverpod 不保存第二份播放状态）、`resolvePlaybackStream`。
 - `features/player/application/video_comments_controller.dart`：当前曲目视频评论分页控制器（`videoCommentsProvider(aid)`，只读加载与加载更多，失败重试）。
 - `features/player/domain/comment_message.dart`：评论正文解析（`parseCommentMessage`），按 `content.emote` 映射切分自定义表情与文本，保留 Unicode Emoji 与未知方括号文本。
@@ -157,7 +157,7 @@ features/<feature>/
 
 | 数据 | 方案 | 阶段 |
 | --- | --- | --- |
-| 主题等轻量设置、播放进度记忆 | `shared_preferences` | 阶段 1 / 阶段 3（已实现） |
+| 主题等轻量设置、播放进度记忆、播放队列 | `shared_preferences` | 阶段 1 / 阶段 3 / v1.0.0（已实现） |
 | 最近播放、音频缓存任务元数据 | SharedPreferences JSON（`core/storage/library_store.dart`） | 阶段 4（已实现） |
 | 收藏夹、歌曲列表、缩略图与音频引用 | `<应用支持目录>/favorites.json`（`FavoritesCacheRepository`） | 阶段 4（已实现） |
 | 收藏夹缩略图与离线音频文件 | `<应用支持目录>/favorites/<收藏夹ID>/`（`cover_*` / `thumb_*` / `audio_*`） | 阶段 4（已实现） |
@@ -175,7 +175,7 @@ features/<feature>/
 
 - **Linux**：Wayland 优先，不使用仅适用于 X11 的窗口管理方案；系统媒体信息通过 MPRIS 2.0（D-Bus）暴露，KDE Plasma 可直接集成。
 - **Windows**：系统托盘、最小化到托盘、关闭窗口后后台播放、全局媒体按键、窗口尺寸记忆。
-- **Android**：前台服务 + 标准 MediaSession / MediaStyle 媒体通知（`audio_service`），处理音频焦点与来电中断；锁屏、通知栏下拉媒体卡片与 Quick Settings 媒体控件由系统读取标准元数据 / 播放状态 / 封面生成，因此荣耀灵动胶囊等基于原生媒体中心实现的系统灵动岛可直接显示。暂停时保持前台服务与媒体通知（`androidStopForegroundOnPause: false`），避免暂停后卡片消失或后台恢复触发前台服务启动限制；ColorOS 流体云、vivo 原子岛等部分厂商通道仍需系统白名单 / 厂商授权，应用不伪造悬浮窗。
+- **Android**：前台服务 + 标准 MediaSession / MediaStyle 媒体通知（`audio_service`），处理音频焦点与来电中断；锁屏、通知栏下拉媒体卡片与 Quick Settings 媒体控件由系统读取标准元数据 / 播放状态 / 封面生成，因此荣耀灵动胶囊等基于原生媒体中心实现的系统灵动岛可直接显示。暂停时保持前台服务与媒体通知（`androidStopForegroundOnPause: false`），通知颜色为品牌强调色 `#6E56CF`，封面下采样至 512px，避免暂停后卡片消失或后台恢复触发前台服务启动限制；ColorOS 流体云、vivo 原子岛等部分厂商通道仍需系统白名单 / 厂商授权，应用不伪造悬浮窗。
 
 ## 阶段 4 音乐管理（已实现）
 
@@ -222,7 +222,7 @@ features/<feature>/
 - Android 适配：
   - AndroidManifest 增加 `POST_NOTIFICATIONS`、`android:allowBackup="false"`、`android:enableOnBackInvokedCallback="true"`；`MainActivity` 在 Android 13+ 请求通知权限。
   - `AudioServiceConfig` 指定通知图标 `drawable/ic_stat_music`；前台媒体服务、媒体按键接收器与 `AudioServiceActivity` 沿用阶段 3。
-  - `android/app/build.gradle.kts` 支持从 `android/key.properties` 读取 release keystore 签名配置，未配置时本地调试回退 debug 签名。
+  - `android/app/build.gradle.kts` 支持从 `android/key.properties` 读取 release keystore 签名配置；配置了 release 签名时 debug 构建也复用同一签名，避免同设备切换 debug / release 因签名不一致丢失数据；未配置时本地调试回退 debug 签名。
   - 应用图标与通知图标已替换为 Musplay 品牌图标；Android 本地文件导入使用 SAF，不额外申请存储权限。
 - 桌面窗口图标资源位于 `assets/icons/`（`app_icon.png`、`app_icon_512.png`、`tray_icon.png`），Windows `.ico` 位于 `windows/runner/resources/app_icon.ico`。Linux GTK runner 启动时从随包资源设置窗口图标，并将程序名设为 `musplay`，使 Wayland `app_id` 与 `musplay.desktop` / `musplay.png` 匹配，避免 KDE 等桌面回退为默认 Wayland 图标。
 

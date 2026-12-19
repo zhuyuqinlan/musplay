@@ -19,13 +19,13 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 
 ## 功能
 
-- **Bilibili 账号**：扫码 / 密码 / 短信登录、退出登录、登录态持久化、Cookie 安全存储、用户信息、登录过期检测。
-- **音乐内容**：收藏夹（分页，仅展示设置中开启的收藏夹，支持一键用整个收藏夹覆盖播放队列）、收藏、观看历史、视频搜索、BV / AV 号与链接解析、视频详情。
-- **音频播放**：Bilibili 音频流解析（DASH / 杜比 / Hi-Res 无损，按接口实际返回排序）、播放控制、进度拖动、音量、倍速、循环、随机、播放队列、后台播放、错误重试、断点恢复、系统媒体按键。
+- **Bilibili 账号**：仅支持扫码登录（桌面弹窗 / 移动端登录页）、退出登录、登录态持久化、Cookie 安全存储、用户信息、登录过期检测，断网时回退本地登录态。
+- **音乐内容**：收藏夹（分页，仅展示设置中开启的收藏夹，支持「播放全部」用整个收藏夹替换播放队列）、收藏、观看历史、视频搜索（含官网风格候选词提示）、BV / AV 号与链接解析、视频详情、只读 B 站评论区（含内联自定义表情渲染）。
+- **音频播放**：Bilibili 音频流解析（DASH / 杜比 / Hi-Res 无损，按接口实际返回排序并默认使用最佳音质）、播放控制、进度拖动、音量、倍速、循环、随机、播放队列（本地持久化，重启恢复且不自动播放）、后台播放、错误重试、断点恢复、系统媒体按键。
 - **收藏夹离线缓存**：播放收藏夹歌曲时自动把音频缓存到对应收藏夹文件夹（播完前落盘），也保留右侧缓存按钮支持进度、暂停 / 继续与失败重试；收藏夹列表、歌曲列表与缩略图引用保存在 `favorites.json`，缩略图和音频文件按收藏夹分目录存放，断网可查看列表与缩略图并直接播放已缓存音频；设置页提供「清理所有缓存」。
 - **最近播放**：本地记录最近播放曲目，可离线重播或加入队列。
 - **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、应用内快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首）、可在设置页配置的全局桌面快捷键（播放 / 暂停、上一首、下一首，初始均未设置；Linux X11 使用 X11 全局抓键、Wayland 使用 XDG GlobalShortcuts Portal，Windows 使用 `RegisterHotKey`）、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
-- **Android**：后台播放前台服务、通知栏与锁屏媒体控制、耳机按键、音频焦点、通知权限请求、预测性返回适配。
+- **Android**：后台播放前台服务、通知栏与锁屏媒体控制、耳机按键、音频焦点、通知权限请求、预测性返回适配；暂停时保持前台服务与媒体通知，通知使用品牌紫强调色并下采样封面。
 
 ## 技术栈
 
@@ -48,6 +48,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [path_provider](https://pub.dev/packages/path_provider)（统一应用数据目录：收藏夹 JSON、缩略图与离线音频文件）
 - [window_manager](https://pub.dev/packages/window_manager) + [tray_manager](https://pub.dev/packages/tray_manager)（桌面窗口管理与系统托盘）
 - [nativeapi](https://pub.dev/packages/nativeapi) + [uni_platform](https://pub.dev/packages/uni_platform)（桌面全局快捷键：Windows `RegisterHotKey`、Linux X11 `XGrabKey` / Wayland `GlobalShortcuts` Portal）
+- [dbus](https://pub.dev/packages/dbus)（Linux KDE `kglobalaccel` 历史全局快捷键条目清理）
 
 依赖许可证审计记录见 [docs/licenses.md](docs/licenses.md)。
 
@@ -80,9 +81,12 @@ lib/
 │   ├── history/
 │   ├── player/
 │   ├── cache/
-│   └── settings/
+│   ├── settings/
+│   └── space/
 ├── platform/             # 平台适配器
-│   └── desktop/          # 窗口记忆、系统托盘
+│   ├── desktop/          # 窗口记忆、系统托盘、桌面全局快捷键
+│   ├── captcha_browser_solver.dart
+│   └── external_url_launcher.dart
 └── main.dart
 
 packaging/

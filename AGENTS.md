@@ -48,7 +48,7 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 - **导航**：启动默认进入搜索页；桌面侧边栏与移动端底部导航只有 4 个目标（搜索、收藏夹、历史、设置），没有首页 Tab。断点为 840px（`core/utils/breakpoints.dart`）。
 - **网络层不依赖 Riverpod**：`BilibiliApiClient` 是纯 Dart，签名 / Cookie / 错误映射独立可单测；`-101`/`-658` → 登录过期，`-352` 刷新 WBI 密钥重试一次，`-412/-799/-509` 风控，`-403/-689` 权限。写接口用 `postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF。
 - **登录**：仅支持扫码登录（桌面弹窗、移动端 `/login` 页）；`AuthRepository` 的成功登录态会本地缓存，断网回退本地登录态。
-- **播放器**：`PlaybackCoordinator`（`features/player/application`）是纯 Dart 协调器，队列 / 循环 / 随机 / 失败重试全部由它控制；`JustAudioEngine` 实现统一 `AudioEngine` 接口。每次只加载单个 `AudioSource.uri`（带 `Referer`/`User-Agent`），不使用 `StreamAudioSource`（media_kit 不支持）或引擎层播放列表。桌面 libmpv 初始化与 `AudioService.init` 在 `main()` 中，全部运行在主 isolate（`audio_service_mpris` 要求）。
+- **播放器**：`PlaybackCoordinator`（`features/player/application`）是纯 Dart 协调器，队列 / 循环 / 随机 / 失败重试全部由它控制；默认使用接口返回的最佳音质（不提供音质切换）。`JustAudioEngine` 实现统一 `AudioEngine` 接口。每次只加载单个 `AudioSource.uri`（带 `Referer`/`User-Agent`），不使用 `StreamAudioSource`（media_kit 不支持）或引擎层播放列表。桌面 libmpv 初始化与 `AudioService.init` 在 `main()` 中，全部运行在主 isolate（`audio_service_mpris` 要求）。
 - **桌面与平台适配**：`main()` 仅在 Linux / Windows 初始化 `DesktopIntegration`（窗口尺寸 / 位置记忆、系统托盘、关闭到托盘），并注册桌面全局快捷键（初始为空）；Android 通过 `audio_service` 前台服务与 `audio_session` 处理后台播放、媒体按键与音频焦点。
 - **发版**：`.github/workflows/release.yml` 在 `v*` 标签或手动触发时跑 analyze + test，构建 Windows、Linux（DEB/RPM/AppImage 与签名）、Android APK，生成 `SHA256SUMS` 并发布 GitHub Release。仅需 Secret `GPG_PRIVATE_KEY`，Android 签名密钥由 `scripts/derive-android-keystore.sh` 从同一私钥确定性派生；打包脚本在 `packaging/`。
 
@@ -64,7 +64,7 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 - 播放器测试用 `FakeAudioEngine`（`test/helpers/fake_audio_engine.dart`）与 `createTestPlaybackCoordinator`（`test/helpers/test_playback.dart`）；全局快捷键测试用 `FakeGlobalHotkeyRegistrar`（`test/helpers/fake_global_hotkey_registrar.dart`）。
 - 桌面 / 移动响应式测试通过 `tester.view.physicalSize` 改窗口尺寸（断点 840px）。
 - 平台插件（真实音频、MPRIS、SMTC、Android 前台服务、系统托盘 / 窗口管理器）不在单测覆盖，需真机 / 桌面环境验证。
-- 下载 / 缓存测试通过 Fake Dio 适配器与临时目录覆盖断点续传与文件写入；本地曲库与收藏夹测试使用 `SharedPreferences.setMockInitialValues` 或临时目录。
+- 缓存测试通过 Fake Dio 适配器与临时目录覆盖断点续传与文件写入；最近播放与收藏夹测试使用 `SharedPreferences.setMockInitialValues` 或临时目录。
 
 ## 设计系统
 
@@ -77,4 +77,4 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 
 ## 项目状态
 
-阶段 1-6 均已完成（基础 / Bilibili API / 播放器 / 音乐管理 / 平台适配 / 打包发布），验证记录见 `docs/progress.md`。未实现的模块用明确说明页，不放无效按钮。
+阶段 1-6 均已完成（基础 / Bilibili API / 播放器 / 音乐管理 / 平台适配 / 打包发布），验证记录见 `docs/progress.md`。当前无占位模块，不放无效按钮。
