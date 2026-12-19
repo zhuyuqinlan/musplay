@@ -202,25 +202,27 @@ void main() {
       findsOneWidget,
     );
 
-    // 底部播放栏三态选择：随机 / 列表循环 / 单曲循环（再次点击回到顺序）
-    await tester.tap(find.byTooltip('随机播放'));
+    // 单一播放顺序按钮循环切换：顺序 → 随机 → 列表循环 → 单曲循环 → 顺序
+    await tester.tap(find.byTooltip('顺序播放'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(coordinator.state.shuffle, isTrue);
     expect(coordinator.state.repeatMode, PlaybackRepeatMode.off);
 
-    await tester.tap(find.byTooltip('列表循环'));
+    await tester.tap(find.byTooltip('随机播放'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(coordinator.state.shuffle, isFalse);
     expect(coordinator.state.repeatMode, PlaybackRepeatMode.all);
 
-    await tester.tap(find.byTooltip('单曲循环'));
+    await tester.tap(find.byTooltip('列表循环'));
     await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.shuffle, isFalse);
     expect(coordinator.state.repeatMode, PlaybackRepeatMode.one);
 
     await tester.tap(find.byTooltip('单曲循环'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(coordinator.state.shuffle, isFalse);
     expect(coordinator.state.repeatMode, PlaybackRepeatMode.off);
+    expect(find.byTooltip('顺序播放'), findsOneWidget);
 
     // 关闭全屏页
     await tester.tap(find.byTooltip('收起'));
@@ -300,8 +302,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    // 错误提示 SnackBar 不遮挡播放栏，全屏页可正常打开
-    expect(find.byType(SnackBar), findsOneWidget);
+    // 不再弹出 SnackBar 提示，全屏页仍可正常打开并显示错误态
+    expect(find.byType(SnackBar), findsNothing);
     expect(find.text('重试'), findsOneWidget);
 
     // 重试调用 coordinator.retry()（会再次尝试加载）

@@ -36,14 +36,6 @@ enum AppDestination {
     summary: '最近播放与 Bilibili 观看历史',
     primary: false,
   ),
-  downloads(
-    label: '下载',
-    route: '/downloads',
-    icon: Icons.download_outlined,
-    selectedIcon: Icons.download_rounded,
-    summary: '音频下载任务与本地音乐',
-    primary: true,
-  ),
   settings(
     label: '设置',
     route: '/settings',

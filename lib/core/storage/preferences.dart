@@ -8,7 +8,7 @@ final sharedPreferencesProvider = Provider<SharedPreferences>(
   (ref) => throw StateError('sharedPreferencesProvider 必须在 ProviderScope 中覆盖'),
 );
 
-/// 本地曲库 / 下载任务 JSON 存储。
+/// 本地曲库 / 缓存任务 JSON 存储。
 final libraryStoreProvider = Provider<LibraryStore>((ref) {
   try {
     return LibraryStore(ref.watch(sharedPreferencesProvider));
@@ -28,8 +28,6 @@ class SettingsStore {
 
   static const String _themeModeKey = 'settings.theme_mode';
   static const String _closeToTrayKey = 'settings.close_to_tray';
-  static const String _desktopNotificationsKey =
-      'settings.desktop_notifications';
   static const String _hiddenFavoriteFoldersKey =
       'settings.hidden_favorite_folders';
 
@@ -45,13 +43,6 @@ class SettingsStore {
 
   Future<void> writeCloseToTray(bool value) =>
       _preferences.setBool(_closeToTrayKey, value);
-
-  /// 切歌时显示桌面通知（默认开启）。
-  bool readDesktopNotifications() =>
-      _preferences.getBool(_desktopNotificationsKey) ?? true;
-
-  Future<void> writeDesktopNotifications(bool value) =>
-      _preferences.setBool(_desktopNotificationsKey, value);
 
   /// 读取在主页隐藏的 Bilibili 收藏夹 media_id 集合。
   Set<int> readHiddenFavoriteFolderIds() {

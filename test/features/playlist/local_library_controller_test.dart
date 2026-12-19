@@ -24,7 +24,7 @@ StoredTrack _track(String id, {String title = '曲目', String? localPath}) {
 }
 
 void main() {
-  test('最近播放与本地音乐持久化', () async {
+  test('最近播放持久化', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -39,11 +39,6 @@ void main() {
     final recent = container.read(localLibraryControllerProvider).recent;
     expect(recent.map((e) => e.track.id), ['x', 'y']);
 
-    await controller.addLocalTrack(_track('local-1', localPath: '/tmp/a.mp3'));
-    await controller.removeLocalTrack('local-1');
-    expect(container.read(localLibraryControllerProvider).localTracks, isEmpty);
-    await controller.addLocalTrack(_track('local-2', localPath: '/tmp/b.mp3'));
-
     // 新建容器从同一 SharedPreferences 恢复，验证持久化。
     final reloaded = ProviderContainer(
       overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
@@ -51,7 +46,6 @@ void main() {
     addTearDown(reloaded.dispose);
     final state = reloaded.read(localLibraryControllerProvider);
     expect(state.recent.map((e) => e.track.id), ['x', 'y']);
-    expect(state.localTracks.single.localPath, '/tmp/b.mp3');
 
     await controller.clearRecent();
     expect(container.read(localLibraryControllerProvider).recent, isEmpty);

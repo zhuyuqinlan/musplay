@@ -100,22 +100,14 @@ class _SpaceVideoTile extends ConsumerWidget {
         tooltip: '更多操作',
         icon: const Icon(Icons.more_vert_rounded),
         onSelected: (value) async {
-          ActionResult result;
           switch (value) {
             case 'play':
-              result = await actions.playEntry(
-                bvid: video.bvid,
-                aid: video.aid,
-              );
+              await actions.playEntry(bvid: video.bvid, aid: video.aid);
             case 'queue':
-              result = await actions.enqueueEntry(
-                bvid: video.bvid,
-                aid: video.aid,
-              );
+              await actions.enqueueEntry(bvid: video.bvid, aid: video.aid);
             default:
               return;
           }
-          if (context.mounted) showActionResult(context, result);
         },
         itemBuilder: (context) => const [
           PopupMenuItem(value: 'play', child: Text('立即播放')),

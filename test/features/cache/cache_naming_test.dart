@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/data/models/audio_stream.dart';
 import 'package:musplay/data/models/local_library.dart';
-import 'package:musplay/features/download/application/download_naming.dart';
+import 'package:musplay/features/cache/application/cache_naming.dart';
 
 void main() {
-  test('下载文件名清理与扩展名推断', () {
+  test('缓存文件名清理与扩展名推断', () {
     expect(sanitizeFileName('a/b:c*d?"<>|'), 'a_b_c_d_____');
     expect(sanitizeFileName('   '), 'audio');
 
@@ -25,23 +25,23 @@ void main() {
     );
 
     expect(
-      downloadFileExtension(
+      cacheFileExtension(
         stream(source: AudioSource.flac, mimeType: 'audio/mp4'),
       ),
       '.flac',
     );
     expect(
-      downloadFileExtension(stream(source: AudioSource.dash, codecs: 'mp3')),
+      cacheFileExtension(stream(source: AudioSource.dash, codecs: 'mp3')),
       '.mp3',
     );
     expect(
-      downloadFileExtension(
+      cacheFileExtension(
         stream(source: AudioSource.dash, mimeType: 'audio/ogg; codecs=opus'),
       ),
       '.ogg',
     );
     expect(
-      downloadFileExtension(
+      cacheFileExtension(
         stream(source: AudioSource.dash, mimeType: 'audio/mp4'),
       ),
       '.m4a',
@@ -57,7 +57,7 @@ void main() {
       cid: 2,
       durationMs: 1000,
     );
-    final name = downloadFileName(
+    final name = cacheFileName(
       track,
       stream(source: AudioSource.dash, mimeType: 'audio/mp4'),
     );

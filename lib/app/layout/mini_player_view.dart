@@ -37,6 +37,7 @@ class MiniPlayerView extends ConsumerWidget {
                   PlayerCover(
                     size: 50,
                     url: item?.coverUrl,
+                    imagePath: item?.coverPath,
                     borderRadius: BorderRadius.circular(AppTokens.radiusSm),
                   ),
                   const SizedBox(width: AppTokens.space3),

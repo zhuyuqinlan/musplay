@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/audio_stream.dart';
 import '../../../data/repositories/audio_stream_repository.dart';
+import '../../cache/application/cache_controller.dart';
 import '../../playlist/application/local_library_controller.dart';
 import '../domain/playback_item.dart';
 import '../domain/player_state.dart';
@@ -78,6 +79,9 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
         ref
             .read(localLibraryControllerProvider.notifier)
             .recordRecent(item.toStoredTrack()),
+      );
+      unawaited(
+        ref.read(cacheControllerProvider.notifier).autoCachePlayed(item),
       );
     },
   );

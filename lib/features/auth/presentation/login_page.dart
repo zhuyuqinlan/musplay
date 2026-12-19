@@ -60,20 +60,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _openExternal(String url) async {
-    final opened = await ref.read(externalUrlLauncherProvider).open(url);
-    if (!mounted || opened) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('无法打开链接，请稍后重试')));
+    await ref.read(externalUrlLauncherProvider).open(url);
   }
 
   void _showLoginFeedback(AuthState auth) {
     if (auth is! AuthLoggedIn || _closing) return;
     _closing = true;
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已登录 · ${auth.user.uname}')));
-    }
     Future<void>.delayed(const Duration(milliseconds: 600), () {
       if (!mounted) return;
       final router = GoRouter.maybeOf(context);

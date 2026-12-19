@@ -1,8 +1,8 @@
 import '../../core/storage/library_store.dart';
-import '../models/download_task.dart';
+import '../models/cache_task.dart';
 import '../models/local_library.dart';
 
-/// 最近播放、本地音乐与下载任务仓库：负责 JSON 读写与数据编解码。
+/// 最近播放与缓存任务仓库：负责 JSON 读写与数据编解码。
 class LocalLibraryRepository {
   LocalLibraryRepository(this._store);
 
@@ -20,27 +20,15 @@ class LocalLibraryRepository {
     [for (final item in recent) item.toJson()],
   );
 
-  List<StoredTrack> loadLocalTracks() {
+  List<CacheTask> loadCacheTasks() {
     return [
-      for (final item in _store.readList(LibraryStore.localTracksKey))
-        ?StoredTrack.fromJson(item),
+      for (final item in _store.readList(LibraryStore.cacheTasksKey))
+        ?CacheTask.fromJson(item),
     ];
   }
 
-  Future<void> saveLocalTracks(List<StoredTrack> tracks) => _store.writeList(
-    LibraryStore.localTracksKey,
-    [for (final track in tracks) track.toJson()],
-  );
-
-  List<DownloadTask> loadDownloads() {
-    return [
-      for (final item in _store.readList(LibraryStore.downloadsKey))
-        ?DownloadTask.fromJson(item),
-    ];
-  }
-
-  Future<void> saveDownloads(List<DownloadTask> tasks) => _store.writeList(
-    LibraryStore.downloadsKey,
+  Future<void> saveCacheTasks(List<CacheTask> tasks) => _store.writeList(
+    LibraryStore.cacheTasksKey,
     [for (final task in tasks) task.toJson()],
   );
 }

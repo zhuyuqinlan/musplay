@@ -8,9 +8,11 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
+import 'core/storage/app_paths.dart';
 import 'core/storage/preferences.dart';
 import 'core/utils/bundled_libmpv.dart';
 import 'features/player/application/player_providers.dart';
@@ -21,6 +23,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final preferences = await SharedPreferences.getInstance();
+  final storagePaths = AppStoragePaths(await getApplicationSupportDirectory());
+  storagePaths.ensureDirectories();
 
   // 随应用分发 LGPL libmpv 的许可证与源码信息（Linux bundle 内置 libmpv.so.2）。
   LicenseRegistry.addLicense(() async* {
@@ -53,6 +57,7 @@ Future<void> main() async {
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(preferences),
+      appStoragePathsProvider.overrideWithValue(storagePaths),
       if (engineInitError != null)
         engineInitErrorProvider.overrideWithValue(engineInitError),
     ],

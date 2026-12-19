@@ -1,0 +1,509 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/bilibili_exception.dart';
+import '../../../core/storage/app_paths.dart';
+import '../../../core/network/network_providers.dart';
+import '../../../core/utils/error_message.dart';
+import '../../../data/data_providers.dart';
+import '../../../data/models/audio_stream.dart';
+import '../../../data/models/cache_task.dart';
+import '../../../data/models/local_library.dart';
+import '../../player/domain/playback_item.dart';
+import '../../playlist/application/local_library_controller.dart';
+import 'cache_naming.dart';
+
+/// 收藏夹音频缓存控制器：排队、进度、暂停 / 继续、重试、删除与清理全部。
+class CacheController extends Notifier<List<CacheTask>> {
+  final Map<String, CancelToken> _tokens = {};
+  final Map<String, String> _cancelReasons = {};
+  final Map<String, Future<void>> _running = {};
+
+  @override
+  List<CacheTask> build() {
+    final repository = ref.watch(localLibraryRepositoryProvider);
+    ref.onDispose(() {
+      for (final token in _tokens.values) {
+        token.cancel('dispose');
+      }
+      _tokens.clear();
+    });
+    final loaded = repository.loadCacheTasks();
+    final normalized = <CacheTask>[];
+    var changed = false;
+    for (final task in loaded) {
+      if (task.status == CacheStatus.caching ||
+          task.status == CacheStatus.queued) {
+        changed = true;
+        normalized.add(task.copyWith(status: CacheStatus.paused));
+        continue;
+      }
+      if (task.status == CacheStatus.completed &&
+          (task.localPath == null || !File(task.localPath!).existsSync())) {
+        changed = true;
+        normalized.add(
+          task.copyWith(
+            status: CacheStatus.failed,
+            errorMessage: '缓存文件已丢失，请重新缓存',
+          ),
+        );
+        continue;
+      }
+      normalized.add(task);
+    }
+    if (changed) {
+      unawaited(repository.saveCacheTasks(normalized));
+    }
+    return normalized;
+  }
+
+  Future<void> _persist() =>
+      ref.read(localLibraryRepositoryProvider).saveCacheTasks(state);
+
+  CacheTask? _byId(String id) {
+    for (final task in state) {
+      if (task.id == id) return task;
+    }
+    return null;
+  }
+
+  void _update(
+    String id,
+    CacheTask Function(CacheTask task) transform, {
+    bool persist = false,
+  }) {
+    final index = state.indexWhere((task) => task.id == id);
+    if (index < 0) return;
+    final next = [...state];
+    next[index] = transform(next[index]);
+    state = List.unmodifiable(next);
+    if (persist) unawaited(_persist());
+  }
+
+  /// 查找该视频已缓存完成的本地曲目。
+  StoredTrack? cachedTrackFor({String? bvid, int? aid}) {
+    for (final task in state) {
+      if (task.status != CacheStatus.completed) continue;
+      final path = task.localPath;
+      if (path == null || path.isEmpty || !File(path).existsSync()) continue;
+      final matchesBvid =
+          bvid != null && bvid.isNotEmpty && task.track.bvid == bvid;
+      final matchesAid = aid != null && aid > 0 && task.track.aid == aid;
+      if (matchesBvid || matchesAid) {
+        return task.track.copyWith(localPath: path);
+      }
+    }
+    return null;
+  }
+
+  /// 播放入口自动缓存：开始播放时下载音频到所属收藏夹目录，播完前完成落盘。
+  Future<void> autoCachePlayed(PlaybackItem item) async {
+    if (item.isLocal) return;
+    final favorites = ref.read(favoritesCacheRepositoryProvider);
+    if (cachedTrackFor(bvid: item.bvid, aid: item.aid) != null ||
+        favorites.audioPathFor(bvid: item.bvid, aid: item.aid) != null) {
+      return;
+    }
+    for (final task in state) {
+      if (task.status == CacheStatus.failed) continue;
+      if (_matchesTrack(task.track, item.bvid, item.aid)) return;
+    }
+    try {
+      final result = await ref
+          .read(audioStreamRepositoryProvider)
+          .resolve(
+            bvid: item.bvid.isEmpty ? null : item.bvid,
+            aid: item.aid > 0 ? item.aid : null,
+            cid: item.cid,
+          );
+      if (result.audioStreams.isEmpty) return;
+      var stream = result.bestAudio;
+      final preferredId = item.preferredStreamId;
+      if (preferredId != null) {
+        for (final candidate in result.audioStreams) {
+          if (candidate.id == preferredId &&
+              candidate.source == item.preferredSource) {
+            stream = candidate;
+            break;
+          }
+        }
+      }
+      if (stream == null) return;
+      await enqueue(item, stream);
+    } catch (_) {
+      // 自动缓存失败不打断播放
+    }
+  }
+
+  bool _matchesTrack(StoredTrack track, String? bvid, int? aid) {
+    final matchesBvid = bvid != null && bvid.isNotEmpty && track.bvid == bvid;
+    final matchesAid = aid != null && aid > 0 && track.aid == aid;
+    return matchesBvid || matchesAid;
+  }
+
+  /// 创建缓存任务；相同曲目与音质已存在且未失败时返回 false。
+  Future<bool> enqueue(PlaybackItem item, AudioStream stream) async {
+    if (item.isLocal) return false;
+    final track = item.toStoredTrack();
+    final taskId = '${track.id}|${stream.id}|${stream.source.name}';
+    final existing = _byId(taskId);
+    if (existing != null &&
+        existing.status != CacheStatus.failed &&
+        existing.status != CacheStatus.paused) {
+      return false;
+    }
+    final task = CacheTask(
+      id: taskId,
+      track: track,
+      streamId: stream.id,
+      qualityLabel: stream.qualityLabel,
+      status: CacheStatus.queued,
+      receivedBytes: existing?.receivedBytes ?? 0,
+      totalBytes: existing?.totalBytes ?? 0,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      localPath: existing?.localPath,
+    );
+    if (existing != null) {
+      final index = state.indexWhere((t) => t.id == taskId);
+      final next = [...state];
+      next[index] = task;
+      state = List.unmodifiable(next);
+    } else {
+      state = List.unmodifiable([task, ...state]);
+    }
+    await _persist();
+    _start(taskId);
+    return true;
+  }
+
+  void _start(String taskId) {
+    final future = _run(taskId).whenComplete(() {
+      _running.remove(taskId);
+    });
+    _running[taskId] = future;
+    unawaited(future);
+  }
+
+  /// 暂停缓存。
+  Future<void> pause(String taskId) async {
+    final task = _byId(taskId);
+    if (task == null) return;
+    if (task.status != CacheStatus.caching &&
+        task.status != CacheStatus.queued) {
+      return;
+    }
+    _cancelReasons[taskId] = 'pause';
+    _tokens[taskId]?.cancel('pause');
+    _tokens.remove(taskId);
+    _update(
+      taskId,
+      (t) => t.copyWith(
+        status: CacheStatus.paused,
+        receivedBytes: t.receivedBytes,
+      ),
+      persist: true,
+    );
+  }
+
+  /// 继续 / 重试缓存；从已有文件大小断点续传，必要时重新解析音频地址。
+  Future<void> resume(String taskId) async {
+    final task = _byId(taskId);
+    if (task == null) return;
+    if (task.status == CacheStatus.caching ||
+        task.status == CacheStatus.queued ||
+        task.status == CacheStatus.completed) {
+      return;
+    }
+    _update(
+      taskId,
+      (t) => t.copyWith(status: CacheStatus.queued, clearError: true),
+      persist: true,
+    );
+    _start(taskId);
+  }
+
+  Future<void> retry(String taskId) => resume(taskId);
+
+  /// 删除单个缓存任务及其本地文件。
+  Future<void> deleteTask(String taskId) async {
+    final task = _byId(taskId);
+    if (task == null) return;
+    _cancelReasons[taskId] = 'delete';
+    _tokens[taskId]?.cancel('delete');
+    _tokens.remove(taskId);
+    state = List.unmodifiable(state.where((t) => t.id != taskId));
+    await _persist();
+    final path = task.localPath;
+    if (path != null && path.isNotEmpty) {
+      try {
+        final file = File(path);
+        if (file.existsSync()) await file.delete();
+      } catch (_) {
+        // 忽略删除失败
+      }
+    }
+  }
+
+  /// 清理全部缓存：取消进行中的任务并删除缓存文件与记录。
+  Future<void> clearAll() async {
+    final tasks = [...state];
+    final futures = _running.values.toList();
+    for (final task in tasks) {
+      _cancelReasons[task.id] = 'clear';
+      _tokens[task.id]?.cancel('clear');
+    }
+    _tokens.clear();
+    state = const [];
+    await _persist();
+    if (futures.isNotEmpty) {
+      try {
+        await Future.wait(futures.map((future) => future.catchError((_) {})))
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // 忽略等待超时
+      }
+    }
+    for (final task in tasks) {
+      final path = task.localPath;
+      if (path == null || path.isEmpty) continue;
+      try {
+        final file = File(path);
+        if (file.existsSync()) await file.delete();
+      } catch (_) {
+        // 忽略删除失败
+      }
+    }
+    // 删除收藏夹目录下全部自动缓存音频，保留 JSON、缩略图与收藏夹列表。
+    try {
+      final favoritesDirectory =
+          ref.read(appStoragePathsProvider).favoritesDirectory;
+      if (favoritesDirectory.existsSync()) {
+        for (final folder in favoritesDirectory.listSync()) {
+          if (folder is! Directory) continue;
+          for (final entity in folder.listSync()) {
+            if (entity is! File) continue;
+            final name = entity.uri.pathSegments.isEmpty
+                ? ''
+                : entity.uri.pathSegments.last;
+            if (!name.startsWith('audio_')) continue;
+            try {
+              await entity.delete();
+            } catch (_) {
+              // 忽略单个文件删除失败
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // 目录不可用时忽略
+    }
+  }
+
+  AudioStream? _selectStream(List<AudioStream> streams, CacheTask task) {
+    for (final stream in streams) {
+      if (stream.id == task.streamId) return stream;
+    }
+    return streams.isEmpty ? null : streams.first;
+  }
+
+  Future<void> _run(String taskId) async {
+    var task = _byId(taskId);
+    if (task == null) return;
+    if (_tokens.containsKey(taskId)) return;
+
+    _update(
+      taskId,
+      (t) => t.copyWith(status: CacheStatus.caching, clearError: true),
+      persist: true,
+    );
+
+    final cancelToken = CancelToken();
+    _tokens[taskId] = cancelToken;
+    _cancelReasons.remove(taskId);
+
+    IOSink? sink;
+    var received = 0;
+    String? savePath;
+
+    try {
+      final result = await ref
+          .read(audioStreamRepositoryProvider)
+          .resolve(
+            bvid: task.track.bvid.isEmpty ? null : task.track.bvid,
+            aid: task.track.aid > 0 ? task.track.aid : null,
+            cid: task.track.cid,
+            forceRefresh: true,
+          );
+      task = _byId(taskId);
+      if (task == null) return;
+      final stream = _selectStream(result.audioStreams, task);
+      if (stream == null) {
+        throw const BilibiliNotFoundException('没有可缓存的音频流');
+      }
+
+      final paths = ref.read(appStoragePathsProvider);
+      final folderKey = ref
+          .read(favoritesCacheRepositoryProvider)
+          .folderKeyForTrack(
+            bvid: task.track.bvid,
+            aid: task.track.aid,
+            folderId: task.track.favoriteFolderId,
+          );
+      final directory = paths.folderDirectory(folderKey);
+      savePath =
+          task.localPath ??
+          '${directory.path}${Platform.pathSeparator}${autoCacheAudioFileName(task.track, stream)}';
+      if (task.localPath != savePath) {
+        _update(taskId, (t) => t.copyWith(localPath: savePath), persist: true);
+      }
+      final file = File(savePath);
+      if (!file.parent.existsSync()) {
+        await file.parent.create(recursive: true);
+      }
+      final existingLength = file.existsSync() ? await file.length() : 0;
+      final knownTotal = task.totalBytes;
+      if (existingLength > 0 &&
+          knownTotal > 0 &&
+          existingLength >= knownTotal) {
+        await _complete(taskId, savePath);
+        return;
+      }
+
+      final response = await ref
+          .read(dioProvider)
+          .get<ResponseBody>(
+            stream.baseUrl,
+            options: Options(
+              responseType: ResponseType.stream,
+              followRedirects: true,
+              validateStatus: (status) =>
+                  status != null && (status == 200 || status == 206),
+              headers: {
+                ...stream.headers,
+                if (existingLength > 0) 'Range': 'bytes=$existingLength-',
+                'Accept': '*/*',
+              },
+            ),
+            cancelToken: cancelToken,
+          );
+      final status = response.statusCode ?? 200;
+      final append = status == 206 && existingLength > 0;
+      final offset = append ? existingLength : 0;
+      final contentLength = int.tryParse(
+        response.headers.value(Headers.contentLengthHeader) ?? '',
+      );
+      final total = contentLength == null ? 0 : offset + contentLength;
+
+      final body = response.data;
+      if (body == null) {
+        throw const BilibiliNetworkException('缓存响应为空');
+      }
+      received = offset;
+      sink = file.openWrite(mode: append ? FileMode.append : FileMode.write);
+      var lastPublish = DateTime.now();
+      await for (final chunk in body.stream) {
+        if (cancelToken.isCancelled) break;
+        sink.add(chunk);
+        received += chunk.length;
+        final now = DateTime.now();
+        if (now.difference(lastPublish).inMilliseconds >= 180) {
+          lastPublish = now;
+          _update(
+            taskId,
+            (t) => t.copyWith(
+              status: CacheStatus.caching,
+              receivedBytes: received,
+              totalBytes: total > 0 ? total : t.totalBytes,
+            ),
+          );
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      if (cancelToken.isCancelled) {
+        final reason = _cancelReasons[taskId];
+        if (reason != 'delete' && reason != 'dispose' && reason != 'clear') {
+          _update(
+            taskId,
+            (t) =>
+                t.copyWith(status: CacheStatus.paused, receivedBytes: received),
+            persist: true,
+          );
+        }
+        return;
+      }
+
+      final actualLength = await file.length();
+      if (total > 0 && actualLength < total) {
+        throw const BilibiliNetworkException('缓存未完成，请继续');
+      }
+      await _complete(taskId, savePath);
+    } catch (error) {
+      if (sink != null) {
+        try {
+          await sink.close();
+        } catch (_) {}
+      }
+      final reason = _cancelReasons[taskId];
+      if (cancelToken.isCancelled) {
+        if (reason != 'delete' && reason != 'dispose' && reason != 'clear') {
+          _update(
+            taskId,
+            (t) => t.copyWith(
+              status: CacheStatus.paused,
+              receivedBytes: received > 0 ? received : t.receivedBytes,
+            ),
+            persist: true,
+          );
+        }
+        return;
+      }
+      _update(
+        taskId,
+        (t) => t.copyWith(
+          status: CacheStatus.failed,
+          receivedBytes: received > 0 ? received : t.receivedBytes,
+          errorMessage: error is BilibiliException
+              ? error.message
+              : errorMessageFor(error),
+        ),
+        persist: true,
+      );
+    } finally {
+      _tokens.remove(taskId);
+      _cancelReasons.remove(taskId);
+    }
+  }
+
+  Future<void> _complete(String taskId, String savePath) async {
+    final task = _byId(taskId);
+    if (task == null) return;
+    final size = await File(savePath).length();
+    try {
+      ref
+          .read(favoritesCacheRepositoryProvider)
+          .recordAudioFile(task.track, savePath);
+    } catch (_) {
+      // JSON 引用更新失败不影响本地文件已缓存
+    }
+    _update(
+      taskId,
+      (t) => t.copyWith(
+        status: CacheStatus.completed,
+        receivedBytes: size,
+        totalBytes: size,
+        localPath: savePath,
+        clearError: true,
+      ),
+      persist: true,
+    );
+  }
+}
+
+final cacheControllerProvider =
+    NotifierProvider<CacheController, List<CacheTask>>(CacheController.new);

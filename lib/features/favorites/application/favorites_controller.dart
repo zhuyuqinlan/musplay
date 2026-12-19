@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/bilibili_exception.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/auth_state.dart';
 import '../../../data/models/user_content.dart';
+import '../../../data/repositories/favorites_cache_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import 'favorite_visibility_controller.dart';
 
@@ -27,6 +29,7 @@ class FavoritesState {
     this.page = 1,
     this.loadingMore = false,
     this.loadMoreError,
+    this.usingCache = false,
   });
 
   /// 设置中已开启展示的收藏夹。
@@ -41,6 +44,9 @@ class FavoritesState {
   final int page;
   final bool loadingMore;
   final String? loadMoreError;
+
+  /// 当前展示的是本地收藏夹快照（通常因为断网）。
+  final bool usingCache;
 
   FavoriteFolder? get selectedFolder {
     final id = selectedFolderId;
@@ -61,6 +67,7 @@ class FavoritesState {
     bool? loadingMore,
     String? loadMoreError,
     bool clearLoadMoreError = false,
+    bool? usingCache,
   }) {
     return FavoritesState(
       folders: folders ?? this.folders,
@@ -73,39 +80,117 @@ class FavoritesState {
       loadMoreError: clearLoadMoreError
           ? null
           : loadMoreError ?? this.loadMoreError,
+      usingCache: usingCache ?? this.usingCache,
     );
   }
 }
 
 /// 收藏夹控制器：只读取设置中开启展示的收藏夹及其分页内容。
+///
+/// 成功加载后会把收藏夹与已加载歌曲列表写入本地快照，断网时自动回退展示。
 class FavoritesController extends AsyncNotifier<FavoritesState> {
+  Map<int, CachedFavoritePage> _pages = {};
+  List<FavoriteFolder> _allFolders = const [];
+  int? _selectedFolderId;
+  bool _loadedCache = false;
+
+  FavoritesCacheRepository get _cache =>
+      ref.read(favoritesCacheRepositoryProvider);
+
+  void _ensureCacheLoaded() {
+    if (_loadedCache) return;
+    _loadedCache = true;
+    final cached = _cache.load();
+    if (cached == null) return;
+    _pages = {...cached.pages};
+    _allFolders = cached.folders;
+    _selectedFolderId = cached.selectedFolderId;
+  }
+
+  Future<void> _saveCache({required int? selectedFolderId}) {
+    return _cache.save(
+      CachedFavorites(
+        folders: _allFolders,
+        pages: Map.unmodifiable(_pages),
+        selectedFolderId: selectedFolderId,
+      ),
+    );
+  }
+
+  int _pickFolderId(List<FavoriteFolder> folders) {
+    final preferred = _selectedFolderId;
+    if (preferred != null && folders.any((f) => f.mediaId == preferred)) {
+      return preferred;
+    }
+    return folders.first.mediaId;
+  }
+
   Future<FavoritesState> _fetch(
     AuthState auth,
     Set<int> hiddenFolderIds,
   ) async {
     if (auth is! AuthLoggedIn) return const FavoritesState();
+    _ensureCacheLoaded();
     final repository = ref.read(userContentRepositoryProvider);
-    final allFolders = await repository.getFavoriteFolders(auth.user.mid);
-    final folders = List<FavoriteFolder>.unmodifiable(
-      allFolders.where(
-        (folder) => !hiddenFolderIds.contains(folder.mediaId),
-      ),
-    );
-    if (folders.isEmpty) {
+    try {
+      final allFolders = await repository.getFavoriteFolders(auth.user.mid);
+      _allFolders = List.unmodifiable(allFolders);
+      final validIds = allFolders.map((folder) => folder.mediaId).toSet();
+      _pages.removeWhere((mediaId, _) => !validIds.contains(mediaId));
+      final folders = List<FavoriteFolder>.unmodifiable(
+        allFolders.where((folder) => !hiddenFolderIds.contains(folder.mediaId)),
+      );
+      if (folders.isEmpty) {
+        _selectedFolderId = null;
+        await _saveCache(selectedFolderId: null);
+        return FavoritesState(hasAnyFolder: allFolders.isNotEmpty);
+      }
+      final selectedId = _pickFolderId(folders);
+      _selectedFolderId = selectedId;
+      final page = await repository.getFavoriteItems(selectedId);
+      _pages[selectedId] = CachedFavoritePage(
+        items: List.unmodifiable(page.items),
+        hasMore: page.hasMore,
+        page: 1,
+      );
+      await _saveCache(selectedFolderId: selectedId);
       return FavoritesState(
-        hasAnyFolder: allFolders.isNotEmpty,
+        folders: folders,
+        hasAnyFolder: true,
+        selectedFolderId: selectedId,
+        items: List.unmodifiable(page.items),
+        hasMore: page.hasMore,
+        page: 1,
+      );
+    } on BilibiliNetworkException {
+      final cached = _cache.load();
+      if (cached == null) rethrow;
+      _allFolders = cached.folders;
+      _pages = {...cached.pages};
+      final folders = List<FavoriteFolder>.unmodifiable(
+        cached.folders.where(
+          (folder) => !hiddenFolderIds.contains(folder.mediaId),
+        ),
+      );
+      if (folders.isEmpty) {
+        return FavoritesState(
+          hasAnyFolder: cached.folders.isNotEmpty,
+          usingCache: true,
+        );
+      }
+      final selectedId = _pickFolderId(folders);
+      _selectedFolderId = selectedId;
+      final page = _pages[selectedId];
+      return FavoritesState(
+        folders: folders,
+        hasAnyFolder: true,
+        selectedFolderId: selectedId,
+        items: page?.items ?? const [],
+        hasMore: page?.hasMore ?? false,
+        page: page?.page ?? 1,
+        usingCache: true,
       );
     }
-    final first = folders.first;
-    final page = await repository.getFavoriteItems(first.mediaId);
-    return FavoritesState(
-      folders: folders,
-      hasAnyFolder: true,
-      selectedFolderId: first.mediaId,
-      items: List.unmodifiable(page.items),
-      hasMore: page.hasMore,
-      page: 1,
-    );
   }
 
   @override
@@ -117,20 +202,54 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
 
   Future<void> selectFolder(FavoriteFolder folder) async {
     final current = state.value ?? const FavoritesState();
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    _ensureCacheLoaded();
+    final cached = _pages[folder.mediaId];
+    _selectedFolderId = folder.mediaId;
+    if (cached != null) {
+      state = AsyncData(
+        current.copyWith(
+          selectedFolderId: folder.mediaId,
+          items: cached.items,
+          hasMore: cached.hasMore,
+          page: cached.page,
+          loadingMore: false,
+          clearLoadMoreError: true,
+          usingCache: true,
+        ),
+      );
+    } else {
+      state = const AsyncLoading();
+    }
+    try {
       final page = await ref
           .read(userContentRepositoryProvider)
           .getFavoriteItems(folder.mediaId);
-      return current.copyWith(
-        selectedFolderId: folder.mediaId,
+      _pages[folder.mediaId] = CachedFavoritePage(
         items: List.unmodifiable(page.items),
         hasMore: page.hasMore,
         page: 1,
-        loadingMore: false,
-        clearLoadMoreError: true,
       );
-    });
+      await _saveCache(selectedFolderId: folder.mediaId);
+      state = AsyncData(
+        current.copyWith(
+          selectedFolderId: folder.mediaId,
+          items: List.unmodifiable(page.items),
+          hasMore: page.hasMore,
+          page: 1,
+          loadingMore: false,
+          clearLoadMoreError: true,
+          usingCache: false,
+        ),
+      );
+    } on BilibiliNetworkException catch (error, stackTrace) {
+      if (cached != null) {
+        state = AsyncData((state.value ?? current).copyWith(usingCache: true));
+        return;
+      }
+      state = AsyncError(error, stackTrace);
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+    }
   }
 
   Future<void> loadMore() async {
@@ -141,13 +260,14 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
         current.loadingMore) {
       return;
     }
+    final folderId = current.selectedFolderId!;
     state = AsyncData(
       current.copyWith(loadingMore: true, clearLoadMoreError: true),
     );
     try {
       final next = await ref
           .read(userContentRepositoryProvider)
-          .getFavoriteItems(current.selectedFolderId!, page: current.page + 1);
+          .getFavoriteItems(folderId, page: current.page + 1);
       final seen = current.items
           .map((item) => '${item.bvid}|${item.aid}')
           .toSet();
@@ -155,12 +275,27 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
         ...current.items,
         ...next.items.where((item) => seen.add('${item.bvid}|${item.aid}')),
       ];
+      _pages[folderId] = CachedFavoritePage(
+        items: List.unmodifiable(merged),
+        hasMore: next.hasMore,
+        page: current.page + 1,
+      );
+      await _saveCache(selectedFolderId: folderId);
       state = AsyncData(
         current.copyWith(
           items: List.unmodifiable(merged),
           hasMore: next.hasMore,
           page: current.page + 1,
           loadingMore: false,
+          clearLoadMoreError: true,
+          usingCache: false,
+        ),
+      );
+    } on BilibiliNetworkException {
+      state = AsyncData(
+        current.copyWith(
+          loadingMore: false,
+          loadMoreError: '当前无网络，仅显示已缓存的收藏夹内容',
         ),
       );
     } catch (error) {

@@ -2,15 +2,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/core/network/bilibili_api_client.dart';
 import 'package:musplay/core/network/network_providers.dart';
+import 'package:musplay/core/storage/app_paths.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
-import 'package:musplay/features/download/presentation/downloads_page.dart';
 import 'package:musplay/features/favorites/application/favorite_visibility_controller.dart';
 import 'package:musplay/features/favorites/presentation/favorites_page.dart';
 import 'package:musplay/features/history/presentation/history_page.dart';
@@ -53,6 +54,7 @@ Future<ProviderContainer> _pumpPage(
   WidgetTester tester,
   Widget page, {
   Map<String, Object> initial = const {},
+  SharedPreferences? preferences,
   SecureKeyValueStore? secureStore,
   Dio? dio,
 }) async {
@@ -60,11 +62,23 @@ Future<ProviderContainer> _pumpPage(
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  SharedPreferences.setMockInitialValues(initial);
-  final preferences = await SharedPreferences.getInstance();
+  var prefs = preferences;
+  if (prefs == null) {
+    SharedPreferences.setMockInitialValues(initial);
+    prefs = await SharedPreferences.getInstance();
+  }
+  final storagePaths = AppStoragePaths(
+    Directory.systemTemp.createTempSync('musplay-pages-'),
+  );
+  addTearDown(() {
+    if (storagePaths.rootDirectory.existsSync()) {
+      storagePaths.rootDirectory.deleteSync(recursive: true);
+    }
+  });
   final container = ProviderContainer(
     overrides: [
-      sharedPreferencesProvider.overrideWithValue(preferences),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      appStoragePathsProvider.overrideWithValue(storagePaths),
       secureKeyValueStoreProvider.overrideWithValue(
         secureStore ?? MemoryKeyValueStore(),
       ),
@@ -99,14 +113,6 @@ void main() {
     expect(find.text('本地收藏'), findsNothing);
     expect(find.text('稍后再看'), findsNothing);
     expect(find.text('登录后查看 Bilibili 收藏夹'), findsOneWidget);
-  });
-
-  testWidgets('下载页展示空任务与本地音乐入口', (tester) async {
-    await _pumpPage(tester, const DownloadsPage());
-    expect(find.text('下载任务 · 0'), findsOneWidget);
-    expect(find.text('还没有下载任务'), findsOneWidget);
-    expect(find.text('还没有本地音乐'), findsOneWidget);
-    expect(find.text('导入本地音频'), findsWidgets);
   });
 
   testWidgets('已登录时收藏夹与 Bilibili 历史加载展示', (tester) async {
@@ -506,8 +512,7 @@ void main() {
       }
       if (path == '/x/web-interface/wbi/view') {
         final bvid = '${options.queryParameters['bvid'] ?? ''}';
-        var aid =
-            int.tryParse('${options.queryParameters['aid'] ?? ''}') ?? 0;
+        var aid = int.tryParse('${options.queryParameters['aid'] ?? ''}') ?? 0;
         var title = '视频';
         var duration = 60;
         switch (bvid) {
@@ -537,12 +542,7 @@ void main() {
             'owner': {'mid': 1, 'name': 'UP 主', 'face': ''},
             'stat': {'view': 1},
             'pages': [
-              {
-                'cid': 1000 + aid,
-                'page': 1,
-                'part': '',
-                'duration': duration,
-              },
+              {'cid': 1000 + aid, 'page': 1, 'part': '', 'duration': duration},
             ],
           },
         });
@@ -570,9 +570,7 @@ void main() {
     ]);
     expect(coordinator.state.currentItem?.title, '第一首');
     expect(requestedPages, [1, 1, 2]);
-    expect(
-      find.textContaining('已用「默认收藏夹」覆盖播放队列 · 3 首'),
-      findsOneWidget,
-    );
+    // 成功覆盖播放队列后不显示 SnackBar 提示
+    expect(find.byType(SnackBar), findsNothing);
   });
 }

@@ -170,12 +170,14 @@ void main() {
     expect(coordinator.state.currentItem?.preferredQualityLabel, 'Hi-Res 无损');
     expect(coordinator.state.isPlaying, isTrue);
     expect(engine.loadedUrls, ['https://upos.example/flac.m4s']);
-    expect(find.textContaining('正在播放'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
 
     await tester.tap(find.widgetWithText(OutlinedButton, '加入队列'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.text('该视频已在播放队列中'), findsOneWidget);
+    // 重复加入不会再次入队，也不再弹出 SnackBar 提示
+    expect(coordinator.state.queue.length, 1);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('视频详情页加入收藏夹只列出设置中开启的收藏夹', (tester) async {
@@ -313,6 +315,6 @@ void main() {
     expect(favoriteRequest!.data['type'], 2);
     expect(favoriteRequest!.data['add_media_ids'], '100');
     expect(favoriteRequest!.data['csrf'], 'csrf-token');
-    expect(find.text('已加入收藏夹「默认收藏夹」'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 }

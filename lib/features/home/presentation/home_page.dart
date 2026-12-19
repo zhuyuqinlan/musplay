@@ -100,7 +100,7 @@ class _HeroCard extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Text(
-                  '跨平台 Bilibili 音频播放器，支持 Windows、Linux 与 Android；收藏夹即歌单，支持离线下载。',
+                  '跨平台 Bilibili 音频播放器，支持 Windows、Linux 与 Android；收藏夹即歌单，支持缓存离线播放。',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: appColors.onAccent.withValues(alpha: 0.82),
                     height: 1.5,
@@ -192,7 +192,7 @@ class _TipsCard extends StatelessWidget {
     final tips = <(IconData, String)>[
       (Icons.search_rounded, '在搜索页输入关键词、BV / AV 号或视频链接即可播放。'),
       (Icons.bookmarks_rounded, 'Bilibili 收藏夹就是歌单，可直接播放或全部加入队列。'),
-      (Icons.download_done_rounded, '下载或导入的本地音频保存在「下载」页，可离线播放。'),
+      (Icons.download_for_offline_outlined, '播放收藏夹歌曲时会自动缓存到对应收藏夹文件夹，也可点击右侧缓存按钮手动缓存。'),
     ];
 
     return Card(

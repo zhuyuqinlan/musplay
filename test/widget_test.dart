@@ -65,7 +65,7 @@ void main() {
     expect(find.text('开发进度'), findsNothing);
     expect(find.text('歌单'), findsNothing);
     expect(find.text('更多入口'), findsOneWidget);
-    for (final label in ['首页', '搜索', '收藏夹', '下载', '设置']) {
+    for (final label in ['首页', '搜索', '收藏夹', '设置']) {
       expect(
         find.descendant(of: navigationBar, matching: find.text(label)),
         findsOneWidget,

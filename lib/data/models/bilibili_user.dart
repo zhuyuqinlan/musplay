@@ -20,6 +20,26 @@ class BilibiliUser {
 
   bool get isVip => vipStatus == 1 || vipType > 0;
 
+  Map<String, dynamic> toJson() => {
+    'mid': mid,
+    'uname': uname,
+    'face': face,
+    'level': level,
+    'vipStatus': vipStatus,
+    'vipType': vipType,
+  };
+
+  factory BilibiliUser.fromJson(Map<String, dynamic> json) {
+    return BilibiliUser(
+      mid: asInt(json['mid']),
+      uname: asString(json['uname'], fallback: 'Bilibili 用户'),
+      face: asString(json['face']),
+      level: asInt(json['level']),
+      vipStatus: asInt(json['vipStatus']),
+      vipType: asInt(json['vipType']),
+    );
+  }
+
   factory BilibiliUser.fromNavData(Map<String, dynamic> data) {
     final levelInfo = data['level_info'];
     return BilibiliUser(

@@ -69,10 +69,12 @@ PlaybackItem playbackItemFromDetail(
   VideoDetail detail, {
   AudioStream? stream,
   int? page,
+  int? favoriteFolderId,
 }) {
   return PlaybackItem.fromVideoDetail(
     detail: detail,
     selectedStream: stream,
     cid: resolveCidForPage(detail, page),
+    favoriteFolderId: favoriteFolderId,
   );
 }

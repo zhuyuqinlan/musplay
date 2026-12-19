@@ -1,21 +1,26 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/constants/bilibili_constants.dart';
-import '../application/library_actions_controller.dart';
 
 /// 视频 / 音频封面缩略图（16:9），带请求头、加载占位与失败回退。
 class LibraryCover extends StatelessWidget {
   const LibraryCover({
     super.key,
     required this.url,
+    this.imagePath,
     this.width = 96,
     this.height = 54,
     this.icon = Icons.music_note_rounded,
   });
 
   final String url;
+
+  /// 本地缓存的缩略图文件路径；存在时优先于网络地址。
+  final String? imagePath;
   final double width;
   final double height;
   final IconData icon;
@@ -30,32 +35,40 @@ class LibraryCover extends StatelessWidget {
       alignment: Alignment.center,
       child: Icon(icon, size: 22, color: colorScheme.onSurfaceVariant),
     );
+    final localPath = imagePath;
+    Widget child;
+    if (localPath != null && localPath.isNotEmpty) {
+      child = Image.file(
+        File(localPath),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) => placeholder,
+      );
+    } else if (url.isNotEmpty) {
+      child = Image.network(
+        url,
+        fit: BoxFit.cover,
+        headers: BilibiliConstants.streamHeaders,
+        errorBuilder: (context, error, stackTrace) => placeholder,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return Container(
+            color: colorScheme.surfaceContainerHighest,
+            alignment: Alignment.center,
+            child: const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        },
+      );
+    } else {
+      child = placeholder;
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: SizedBox(
-        width: width,
-        height: height,
-        child: url.isEmpty
-            ? placeholder
-            : Image.network(
-                url,
-                fit: BoxFit.cover,
-                headers: BilibiliConstants.streamHeaders,
-                errorBuilder: (context, error, stackTrace) => placeholder,
-                loadingBuilder: (context, child, progress) {
-                  if (progress == null) return child;
-                  return Container(
-                    color: colorScheme.surfaceContainerHighest,
-                    alignment: Alignment.center,
-                    child: const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  );
-                },
-              ),
-      ),
+      child: SizedBox(width: width, height: height, child: child),
     );
   }
 }
@@ -67,6 +80,7 @@ class LibraryListTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.coverUrl = '',
+    this.coverPath,
     this.leadingIcon,
     this.trailing,
     this.onTap,
@@ -76,6 +90,7 @@ class LibraryListTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final String coverUrl;
+  final String? coverPath;
   final IconData? leadingIcon;
   final Widget? trailing;
   final VoidCallback? onTap;
@@ -100,8 +115,10 @@ class LibraryListTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              if (coverUrl.isNotEmpty || leadingIcon == null)
-                LibraryCover(url: coverUrl)
+              if (coverUrl.isNotEmpty ||
+                  coverPath != null ||
+                  leadingIcon == null)
+                LibraryCover(url: coverUrl, imagePath: coverPath)
               else
                 Container(
                   width: 48,
@@ -152,11 +169,4 @@ class LibraryListTile extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 统一展示曲库操作结果 SnackBar。
-void showActionResult(BuildContext context, ActionResult result) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(result.message)));
 }

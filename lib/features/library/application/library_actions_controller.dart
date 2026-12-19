@@ -1,19 +1,21 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/bilibili_exception.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/audio_stream.dart';
 import '../../../data/models/local_library.dart';
 import '../../../data/models/user_content.dart';
 import '../../../data/models/video_detail.dart';
-import '../../download/application/download_controller.dart';
+import '../../cache/application/cache_controller.dart';
 import '../../player/application/player_providers.dart';
 import '../../player/domain/playback_item.dart';
 import 'library_actions.dart';
 
-/// 曲库操作结果，用于页面统一的 SnackBar 反馈。
+/// 曲库操作结果，用于页面统一的操作结果处理。
 class ActionResult {
   const ActionResult.success(this.message) : isError = false;
   const ActionResult.failure(this.message) : isError = true;
@@ -35,16 +37,21 @@ class PlaybackItemBundle {
   final AudioStream? stream;
 }
 
-/// 曲库行为统一入口：解析视频、播放 / 入队、收藏、歌单与下载。
+/// 曲库行为统一入口：解析视频、播放 / 入队、收藏、歌单与缓存。
 class LibraryActions {
   LibraryActions(this._ref);
 
   final Ref _ref;
 
+  StoredTrack? _cachedTrack({String? bvid, int? aid}) => _ref
+      .read(cacheControllerProvider.notifier)
+      .cachedTrackFor(bvid: bvid, aid: aid);
+
   Future<PlaybackItemBundle> _resolve({
     String? bvid,
     int? aid,
     int? page,
+    int? favoriteFolderId,
   }) async {
     final videoRepository = _ref.read(videoRepositoryProvider);
     final audioStreams = _ref.read(audioStreamRepositoryProvider);
@@ -62,6 +69,7 @@ class LibraryActions {
       detail,
       stream: playUrl.bestAudio,
       page: page,
+      favoriteFolderId: favoriteFolderId,
     );
     return PlaybackItemBundle(
       detail: detail,
@@ -70,9 +78,27 @@ class LibraryActions {
     );
   }
 
-  Future<ActionResult> playEntry({String? bvid, int? aid, int? page}) async {
+  Future<ActionResult> playEntry({
+    String? bvid,
+    int? aid,
+    int? page,
+    int? favoriteFolderId,
+  }) async {
+    if (page == null || page == 1) {
+      final cached = _cachedTrack(bvid: bvid, aid: aid);
+      if (cached != null) {
+        return playStoredTrack(
+          cached.copyWith(favoriteFolderId: favoriteFolderId),
+        );
+      }
+    }
     try {
-      final bundle = await _resolve(bvid: bvid, aid: aid, page: page);
+      final bundle = await _resolve(
+        bvid: bvid,
+        aid: aid,
+        page: page,
+        favoriteFolderId: favoriteFolderId,
+      );
       final coordinator = _ref.read(playbackCoordinatorProvider);
       await coordinator.playItem(bundle.item);
       final error = coordinator.state.errorMessage;
@@ -85,9 +111,27 @@ class LibraryActions {
     }
   }
 
-  Future<ActionResult> enqueueEntry({String? bvid, int? aid, int? page}) async {
+  Future<ActionResult> enqueueEntry({
+    String? bvid,
+    int? aid,
+    int? page,
+    int? favoriteFolderId,
+  }) async {
+    if (page == null || page == 1) {
+      final cached = _cachedTrack(bvid: bvid, aid: aid);
+      if (cached != null) {
+        return enqueueStoredTrack(
+          cached.copyWith(favoriteFolderId: favoriteFolderId),
+        );
+      }
+    }
     try {
-      final bundle = await _resolve(bvid: bvid, aid: aid, page: page);
+      final bundle = await _resolve(
+        bvid: bvid,
+        aid: aid,
+        page: page,
+        favoriteFolderId: favoriteFolderId,
+      );
       final added = await _ref
           .read(playbackCoordinatorProvider)
           .addToQueue(bundle.item);
@@ -95,6 +139,54 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
+  }
+
+  /// 播放收藏夹中的视频：若本地已有缓存音频则直接离线播放，否则解析后播放并自动缓存。
+  Future<ActionResult> playFavoriteVideo(
+    FavoriteVideo video, {
+    required int favoriteFolderId,
+  }) async {
+    final cached = _cachedTrack(bvid: video.bvid, aid: video.aid);
+    final localPath = cached?.localPath ?? video.audioPath;
+    if (localPath != null &&
+        localPath.isNotEmpty &&
+        File(localPath).existsSync()) {
+      final track = cached != null
+          ? cached.copyWith(
+              localPath: localPath,
+              favoriteFolderId: favoriteFolderId,
+            )
+          : StoredTrack(
+              id: '${video.bvid.isEmpty ? 'av${video.aid}' : video.bvid}:0',
+              title: video.title,
+              author: video.author,
+              coverUrl: video.coverUrl,
+              bvid: video.bvid,
+              aid: video.aid,
+              cid: 0,
+              durationMs: video.durationSeconds * 1000,
+              localPath: localPath,
+              favoriteFolderId: favoriteFolderId,
+            );
+      try {
+        final coordinator = _ref.read(playbackCoordinatorProvider);
+        await coordinator.playItem(
+          PlaybackItem.fromStoredTrack(track, coverPath: video.coverPath),
+        );
+        final error = coordinator.state.errorMessage;
+        if (coordinator.state.hasError && error != null) {
+          return ActionResult.failure(error);
+        }
+        return ActionResult.success('正在播放 · ${video.title}');
+      } catch (error) {
+        return ActionResult.failure(errorMessageFor(error));
+      }
+    }
+    return playEntry(
+      bvid: video.bvid,
+      aid: video.aid,
+      favoriteFolderId: favoriteFolderId,
+    );
   }
 
   Future<ActionResult> playStoredTrack(StoredTrack track) async {
@@ -166,23 +258,8 @@ class LibraryActions {
     required int mediaId,
     String? folderTitle,
   }) async {
-    final repository = _ref.read(userContentRepositoryProvider);
     try {
-      final videos = <FavoriteVideo>[];
-      final seen = <String>{};
-      var page = 1;
-      var hasMore = true;
-      while (hasMore) {
-        final result = await repository.getFavoriteItems(
-          mediaId,
-          page: page,
-        );
-        for (final video in result.items) {
-          if (seen.add('${video.bvid}|${video.aid}')) videos.add(video);
-        }
-        hasMore = result.hasMore && result.items.isNotEmpty;
-        page++;
-      }
+      final videos = await _favoriteVideosForFolder(mediaId);
       if (videos.isEmpty) {
         return const ActionResult.failure('收藏夹是空的');
       }
@@ -195,7 +272,7 @@ class LibraryActions {
             : i + batchSize;
         final batch = videos.sublist(i, end);
         final resolved = await Future.wait(
-          batch.map(_resolveFavoriteItem),
+          batch.map((video) => _resolveFavoriteItem(video, mediaId)),
         );
         items.addAll(resolved.whereType<PlaybackItem>());
       }
@@ -219,7 +296,61 @@ class LibraryActions {
     }
   }
 
-  Future<PlaybackItem?> _resolveFavoriteItem(FavoriteVideo video) async {
+  Future<List<FavoriteVideo>> _favoriteVideosForFolder(int mediaId) async {
+    final repository = _ref.read(userContentRepositoryProvider);
+    final videos = <FavoriteVideo>[];
+    final seen = <String>{};
+    try {
+      var page = 1;
+      var hasMore = true;
+      while (hasMore) {
+        final result = await repository.getFavoriteItems(mediaId, page: page);
+        for (final video in result.items) {
+          if (seen.add('${video.bvid}|${video.aid}')) videos.add(video);
+        }
+        hasMore = result.hasMore && result.items.isNotEmpty;
+        page++;
+      }
+      return videos;
+    } on BilibiliNetworkException {
+      final cached = _ref
+          .read(favoritesCacheRepositoryProvider)
+          .load()
+          ?.pages[mediaId];
+      if (cached == null) rethrow;
+      return List.unmodifiable(cached.items);
+    }
+  }
+
+  Future<PlaybackItem?> _resolveFavoriteItem(
+    FavoriteVideo video,
+    int favoriteFolderId,
+  ) async {
+    final cached = _cachedTrack(bvid: video.bvid, aid: video.aid);
+    if (cached != null) {
+      return PlaybackItem.fromStoredTrack(
+        cached.copyWith(favoriteFolderId: favoriteFolderId),
+        coverPath: video.coverPath,
+      );
+    }
+    final localPath = video.audioPath;
+    if (localPath != null &&
+        localPath.isNotEmpty &&
+        File(localPath).existsSync()) {
+      final track = StoredTrack(
+        id: '${video.bvid.isEmpty ? 'av${video.aid}' : video.bvid}:0',
+        title: video.title,
+        author: video.author,
+        coverUrl: video.coverUrl,
+        bvid: video.bvid,
+        aid: video.aid,
+        cid: 0,
+        durationMs: video.durationSeconds * 1000,
+        localPath: localPath,
+        favoriteFolderId: favoriteFolderId,
+      );
+      return PlaybackItem.fromStoredTrack(track, coverPath: video.coverPath);
+    }
     try {
       final detail = await _ref
           .read(videoRepositoryProvider)
@@ -230,6 +361,8 @@ class LibraryActions {
       return PlaybackItem.fromVideoDetail(
         detail: detail,
         selectedStream: null,
+        favoriteFolderId: favoriteFolderId,
+        coverPath: video.coverPath,
       );
     } catch (_) {
       return null;
@@ -266,21 +399,45 @@ class LibraryActions {
     }
   }
 
-  Future<ActionResult> enqueueDownload(
-    PlaybackItem item,
-    AudioStream stream,
-  ) async {
+  /// 缓存指定视频的默认最佳音质，完成后可在收藏夹断网播放。
+  Future<ActionResult> cacheEntry({
+    String? bvid,
+    int? aid,
+    int? favoriteFolderId,
+  }) async {
     try {
+      final cached = _cachedTrack(bvid: bvid, aid: aid);
+      if (cached != null) {
+        return const ActionResult.success('该曲目已缓存，可离线播放');
+      }
+      final bundle = await _resolve(
+        bvid: bvid,
+        aid: aid,
+        favoriteFolderId: favoriteFolderId,
+      );
+      final stream = bundle.stream;
+      if (stream == null) {
+        return const ActionResult.failure('没有可缓存的音频流');
+      }
       final added = await _ref
-          .read(downloadControllerProvider.notifier)
-          .enqueue(item, stream);
+          .read(cacheControllerProvider.notifier)
+          .enqueue(bundle.item, stream);
       return ActionResult.success(
-        added ? '已开始下载 · ${stream.qualityLabel}' : '该音质已存在下载任务',
+        added ? '已开始缓存 · ${stream.qualityLabel}' : '该曲目已在缓存队列中',
       );
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
   }
+
+  Future<ActionResult> cacheFavoriteVideo(
+    FavoriteVideo video, {
+    int? favoriteFolderId,
+  }) => cacheEntry(
+    bvid: video.bvid,
+    aid: video.aid,
+    favoriteFolderId: favoriteFolderId,
+  );
 }
 
 final libraryActionsProvider = Provider<LibraryActions>(

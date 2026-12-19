@@ -18,6 +18,7 @@ class StoredTrack {
     this.preferredSource,
     this.preferredQualityLabel,
     this.localPath,
+    this.favoriteFolderId,
   });
 
   final String id;
@@ -33,6 +34,9 @@ class StoredTrack {
   final String? preferredQualityLabel;
   final String? localPath;
 
+  /// 曲目所属的收藏夹 ID（来自收藏夹时），用于定位该收藏夹下的缓存目录。
+  final int? favoriteFolderId;
+
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
   Duration get duration => Duration(milliseconds: durationMs);
@@ -44,6 +48,7 @@ class StoredTrack {
     String? author,
     String? coverUrl,
     String? localPath,
+    int? favoriteFolderId,
   }) {
     return StoredTrack(
       id: id,
@@ -58,6 +63,7 @@ class StoredTrack {
       preferredSource: preferredSource,
       preferredQualityLabel: preferredQualityLabel,
       localPath: localPath ?? this.localPath,
+      favoriteFolderId: favoriteFolderId ?? this.favoriteFolderId,
     );
   }
 
@@ -74,6 +80,7 @@ class StoredTrack {
     'preferredSource': preferredSource?.name,
     'preferredQualityLabel': preferredQualityLabel,
     'localPath': localPath,
+    'favoriteFolderId': favoriteFolderId,
   };
 
   static StoredTrack? fromJson(dynamic json) {
@@ -103,6 +110,9 @@ class StoredTrack {
           : null,
       localPath: json['localPath'] is String
           ? json['localPath'] as String
+          : null,
+      favoriteFolderId: json['favoriteFolderId'] is int
+          ? json['favoriteFolderId'] as int
           : null,
     );
   }

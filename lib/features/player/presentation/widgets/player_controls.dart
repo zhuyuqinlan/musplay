@@ -7,7 +7,7 @@ import '../../../../data/models/audio_stream.dart';
 /// 循环模式。
 enum PlayerRepeatMode { off, all, one }
 
-/// 底部播放栏的三态播放顺序选择：随机 / 列表循环 / 单曲循环。
+/// 播放顺序：随机 / 列表循环 / 单曲循环，由单一按钮循环切换。
 ///
 /// [sequential] 表示顺序播放（三项均未选中）。
 enum PlayerPlaybackMode { sequential, shuffle, repeatAll, repeatOne }
@@ -267,9 +267,7 @@ class PlayerShuffleButton extends StatelessWidget {
   }
 }
 
-/// 三态播放顺序选择器：随机播放 / 列表循环 / 单曲循环放在同一组内。
-///
-/// 再次点击当前选中项会回到顺序播放（三项均不选中）。
+/// 播放顺序按钮：单一按钮循环切换 顺序 → 随机 → 列表循环 → 单曲循环。
 class PlayerPlaybackModeSelector extends StatelessWidget {
   const PlayerPlaybackModeSelector({
     super.key,
@@ -291,77 +289,34 @@ class PlayerPlaybackModeSelector extends StatelessWidget {
     };
   }
 
+  static PlayerPlaybackMode _next(PlayerPlaybackMode current) {
+    return switch (current) {
+      PlayerPlaybackMode.sequential => PlayerPlaybackMode.shuffle,
+      PlayerPlaybackMode.shuffle => PlayerPlaybackMode.repeatAll,
+      PlayerPlaybackMode.repeatAll => PlayerPlaybackMode.repeatOne,
+      PlayerPlaybackMode.repeatOne => PlayerPlaybackMode.sequential,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appColors = context.appColors;
     final current = mode;
+    final (icon, tooltip) = switch (current) {
+      PlayerPlaybackMode.sequential => (
+        Icons.playlist_play_rounded,
+        '顺序播放',
+      ),
+      PlayerPlaybackMode.shuffle => (Icons.shuffle_rounded, '随机播放'),
+      PlayerPlaybackMode.repeatAll => (Icons.repeat_rounded, '列表循环'),
+      PlayerPlaybackMode.repeatOne => (Icons.repeat_one_rounded, '单曲循环'),
+    };
     final enabled = onChanged != null;
 
-    Widget segment(
-      PlayerPlaybackMode value,
-      IconData icon,
-      String tooltip,
-    ) {
-      final selected = current == value;
-      return Tooltip(
-        message: tooltip,
-        child: Material(
-          color: selected ? appColors.accentSoft() : Colors.transparent,
-          child: InkWell(
-            onTap: enabled
-                ? () => onChanged!(
-                    current == value ? PlayerPlaybackMode.sequential : value,
-                  )
-                : null,
-            child: SizedBox(
-              width: 32,
-              height: 32,
-              child: Icon(
-                icon,
-                size: 18,
-                color: selected
-                    ? appColors.accent
-                    : colorScheme.onSurfaceVariant.withValues(
-                        alpha: enabled ? 1 : 0.45,
-                      ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    Widget divider() => Container(
-      width: 1,
-      height: 18,
-      color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-    );
-
-    return Container(
-      height: 36,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          segment(PlayerPlaybackMode.shuffle, Icons.shuffle_rounded, '随机播放'),
-          divider(),
-          segment(PlayerPlaybackMode.repeatAll, Icons.repeat_rounded, '列表循环'),
-          divider(),
-          segment(
-            PlayerPlaybackMode.repeatOne,
-            Icons.repeat_one_rounded,
-            '单曲循环',
-          ),
-        ],
-      ),
+    return PlayerIconButton(
+      tooltip: tooltip,
+      icon: icon,
+      selected: current != PlayerPlaybackMode.sequential,
+      onPressed: enabled ? () => onChanged!(_next(current)) : null,
     );
   }
 }

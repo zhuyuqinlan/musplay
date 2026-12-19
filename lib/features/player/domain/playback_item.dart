@@ -12,6 +12,7 @@ class PlaybackItem {
     required this.title,
     required this.author,
     required this.coverUrl,
+    this.coverPath,
     required this.bvid,
     required this.aid,
     required this.cid,
@@ -20,12 +21,16 @@ class PlaybackItem {
     this.preferredSource,
     this.preferredQualityLabel,
     this.localPath,
+    this.favoriteFolderId,
   });
 
   final String id;
   final String title;
   final String author;
   final String coverUrl;
+
+  /// 本地缓存的缩略图文件路径（如离线收藏夹播放）。
+  final String? coverPath;
   final String bvid;
   final int aid;
   final int cid;
@@ -33,6 +38,9 @@ class PlaybackItem {
 
   /// 本地音频文件路径；非空时直接从本地播放，不再解析 playurl。
   final String? localPath;
+
+  /// 曲目所属收藏夹 ID，用于把自动缓存音频写入对应收藏夹文件夹。
+  final int? favoriteFolderId;
 
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
@@ -50,6 +58,7 @@ class PlaybackItem {
       title: title,
       author: author,
       coverUrl: coverUrl,
+      coverPath: coverPath,
       bvid: bvid,
       aid: aid,
       cid: cid,
@@ -58,6 +67,7 @@ class PlaybackItem {
       preferredSource: stream.source,
       preferredQualityLabel: stream.qualityLabel,
       localPath: localPath,
+      favoriteFolderId: favoriteFolderId,
     );
   }
 
@@ -65,6 +75,8 @@ class PlaybackItem {
     required VideoDetail detail,
     required AudioStream? selectedStream,
     int? cid,
+    int? favoriteFolderId,
+    String? coverPath,
   }) {
     final targetCid = cid ?? detail.cid;
     final videoKey = detail.bvid.isNotEmpty ? detail.bvid : 'av${detail.aid}';
@@ -73,6 +85,7 @@ class PlaybackItem {
       title: detail.title,
       author: detail.ownerName,
       coverUrl: detail.coverUrl,
+      coverPath: coverPath,
       bvid: detail.bvid,
       aid: detail.aid,
       cid: targetCid,
@@ -80,16 +93,22 @@ class PlaybackItem {
       preferredStreamId: selectedStream?.id,
       preferredSource: selectedStream?.source,
       preferredQualityLabel: selectedStream?.qualityLabel,
+      favoriteFolderId: favoriteFolderId,
     );
   }
 
-  /// 从本地存储的曲目快照恢复。
-  factory PlaybackItem.fromStoredTrack(StoredTrack track) {
+  /// 从本地存储的曲目快照恢复，可附带本地缓存的封面文件路径。
+  factory PlaybackItem.fromStoredTrack(
+    StoredTrack track, {
+    String? coverPath,
+    int? favoriteFolderId,
+  }) {
     return PlaybackItem(
       id: track.id,
       title: track.title,
       author: track.author,
       coverUrl: track.coverUrl,
+      coverPath: coverPath,
       bvid: track.bvid,
       aid: track.aid,
       cid: track.cid,
@@ -98,6 +117,7 @@ class PlaybackItem {
       preferredSource: track.preferredSource,
       preferredQualityLabel: track.preferredQualityLabel,
       localPath: track.localPath,
+      favoriteFolderId: favoriteFolderId ?? track.favoriteFolderId,
     );
   }
 
@@ -116,6 +136,7 @@ class PlaybackItem {
       preferredSource: preferredSource,
       preferredQualityLabel: preferredQualityLabel,
       localPath: localPath,
+      favoriteFolderId: favoriteFolderId,
     );
   }
 }

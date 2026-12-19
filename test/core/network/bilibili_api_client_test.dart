@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/core/network/bilibili_api_client.dart';
+import 'package:musplay/core/network/bilibili_exception.dart';
 import 'package:musplay/core/network/cookie_store.dart';
 import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/data/models/auth_state.dart';
@@ -304,6 +305,72 @@ void main() {
         'data': {'isLogin': false},
       };
       expect(await repository.restoreSession(), isA<AuthExpired>());
+    });
+
+    test('restoreSession 断网时回退到上次保存的用户资料，退出登录后清除', () async {
+      final secureStore = MemoryKeyValueStore();
+      final cookieStore = CookieStore(secureStore);
+      await cookieStore.setCookie('SESSDATA', 'session');
+      final onlineAdapter = _FakeAdapter(
+        (options) => _jsonBody({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 100,
+            'uname': '离线用户',
+            'face': '',
+            'level_info': {'current_level': 4},
+            'vipStatus': 0,
+            'vipType': 0,
+          },
+        }),
+      );
+      final repository = AuthRepository(
+        api: AuthApi(
+          BilibiliApiClient(
+            dio: createBilibiliDio(adapter: onlineAdapter),
+            cookieStore: cookieStore,
+          ),
+        ),
+        secureStore: secureStore,
+      );
+      expect(await repository.restoreSession(), isA<AuthLoggedIn>());
+
+      final offlineAdapter = _FakeAdapter(
+        (options) => throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+        ),
+      );
+      final offlineRepository = AuthRepository(
+        api: AuthApi(
+          BilibiliApiClient(
+            dio: createBilibiliDio(adapter: offlineAdapter),
+            cookieStore: CookieStore(secureStore),
+          ),
+        ),
+        secureStore: secureStore,
+      );
+      final cached = await offlineRepository.restoreSession();
+      expect(cached, isA<AuthLoggedIn>());
+      expect((cached as AuthLoggedIn).user.uname, '离线用户');
+
+      await offlineRepository.logout();
+      final cookieAfter = CookieStore(secureStore);
+      await cookieAfter.setCookie('SESSDATA', 'session');
+      final nextRepository = AuthRepository(
+        api: AuthApi(
+          BilibiliApiClient(
+            dio: createBilibiliDio(adapter: offlineAdapter),
+            cookieStore: cookieAfter,
+          ),
+        ),
+        secureStore: secureStore,
+      );
+      expect(
+        () => nextRepository.restoreSession(),
+        throwsA(isA<BilibiliNetworkException>()),
+      );
     });
   });
 }

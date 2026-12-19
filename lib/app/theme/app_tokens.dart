@@ -60,7 +60,7 @@ abstract final class AppTokens {
   /// 音量滑杆宽度（全屏播放页 / 播放栏）。
   static const double playerVolumeWidth = 96;
 
-  /// 桌面播放栏内音量滑杆宽度（为音质选择器与三态选择器预留空间）。
+  /// 桌面播放栏内音量滑杆宽度（为音质选择器与播放顺序按钮预留空间）。
   static const double playerBarVolumeWidth = 80;
 
   /// 桌面播放队列面板宽度。

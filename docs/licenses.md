@@ -28,7 +28,6 @@
 | `audio_service_win` | 0.1.0 | MIT（Copyright 2025 Hemant KArya） | 是 |
 | `audio_session` | 0.2.4 | MIT（Copyright 2020 Ryan Heise） | 是 |
 | `path_provider` | 2.1.7 | BSD-3-Clause（Copyright 2013 The Flutter Authors） | 是 |
-| `file_selector` | 1.1.0 | BSD-3-Clause（Copyright 2013 The Flutter Authors） | 是 |
 | `window_manager` | 0.7.2 | MIT（Copyright 2021 LeanFlutter） | 是 |
 | `tray_manager` | 0.9.2 | MIT（Copyright 2021 LeanFlutter） | 是 |
 | `nativeapi` / `nativeapi_flutter` | 0.6.3 | MIT | 是 |
@@ -64,6 +63,5 @@
 - **libmpv（Windows，已随应用分发）**：与 Linux 使用同一 `libmpv-r29`（LGPL-3.0-or-later，mpv 0.42.0 / FFmpeg 9.0.3），由 `windows/libmpv.cmake` 按架构下载并校验 SHA-256，替换 `media_kit_libs_windows_audio` 自带的旧版 x64 库；LGPL 文本与源码信息随应用资源 `third_party/libmpv/` 分发。
 - `audio_service_mpris`（Linux MPRIS）与 `audio_service_win`（Windows SMTC）为社区维护的 `audio_service` 平台实现，均为 MIT 许可证；Windows 构建与 SMTC 行为需在 Windows 主机实测。
 - `window_manager`（MIT）与 `tray_manager`（MIT）基于 `nativeapi`（MIT）/ `nativeapi_flutter`（MIT）绑定系统窗口与托盘；Linux 构建需要 GTK 3、X11、Xi 开发包，桌面端用于窗口尺寸记忆、系统托盘与 Mini Player。
-- `path_provider`（BSD-3-Clause）、`file_selector`（BSD-3-Clause）用于下载目录、本地音乐导入与跨平台文件选择。
-- 桌面通知：Linux 通过系统 `notify-send` 命令（libnotify，运行环境可选），Windows 通过系统 PowerShell Toast 通知（WinRT），不额外引入 GPL 依赖。
+- `path_provider`（BSD-3-Clause）用于应用数据与离线音频缓存目录。
 - 不引入任何 PolyForm Noncommercial License 或其他非商业许可证下的代码（包括参考项目 Biu 的代码）。

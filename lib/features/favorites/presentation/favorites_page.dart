@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,8 +9,10 @@ import '../../../core/utils/error_message.dart';
 import '../../../core/widgets/page_scaffold.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../data/models/auth_state.dart';
+import '../../../data/models/cache_task.dart';
 import '../../../data/models/user_content.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../cache/application/cache_controller.dart';
 import '../../library/application/library_actions_controller.dart';
 import '../../library/presentation/library_widgets.dart';
 import '../application/favorites_controller.dart';
@@ -47,15 +51,11 @@ class _BilibiliFavoritesViewState
   Future<void> _replaceQueue(FavoriteFolder folder) async {
     if (_queueing) return;
     setState(() => _queueing = true);
-    final result = await ref
+    await ref
         .read(libraryActionsProvider)
-        .playFavoriteFolder(
-          mediaId: folder.mediaId,
-          folderTitle: folder.title,
-        );
+        .playFavoriteFolder(mediaId: folder.mediaId, folderTitle: folder.title);
     if (!mounted) return;
     setState(() => _queueing = false);
-    showActionResult(context, result);
   }
 
   @override
@@ -109,6 +109,40 @@ class _BilibiliFavoritesViewState
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (state.usingCache) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space3,
+                      vertical: AppTokens.space2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.cloud_off_rounded,
+                          size: 16,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: AppTokens.space2),
+                        Expanded(
+                          child: Text(
+                            '当前无网络，正在显示本地缓存的收藏夹内容',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space3),
+                ],
                 SizedBox(
                   height: 44,
                   child: ListView.separated(
@@ -188,6 +222,7 @@ class _BilibiliFavoritesViewState
                             }
                             return _FavoriteVideoTile(
                               video: state.items[index],
+                              folderId: selectedFolder.mediaId,
                             );
                           },
                         ),
@@ -202,27 +237,55 @@ class _BilibiliFavoritesViewState
 }
 
 class _FavoriteVideoTile extends ConsumerWidget {
-  const _FavoriteVideoTile({required this.video});
+  const _FavoriteVideoTile({required this.video, required this.folderId});
 
   final FavoriteVideo video;
+  final int folderId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actions = ref.read(libraryActionsProvider);
+    final tasks = ref.watch(cacheControllerProvider);
+    final task = _cacheTaskForVideo(tasks, video);
     final routeId = video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}';
+    final localAudio =
+        video.audioPath != null &&
+        video.audioPath!.isNotEmpty &&
+        File(video.audioPath!).existsSync();
+    final cached =
+        task?.status == CacheStatus.completed || localAudio;
+
     return LibraryListTile(
       coverUrl: video.coverUrl,
+      coverPath: video.coverPath,
       title: video.title.isEmpty ? '未命名视频' : video.title,
       subtitle: '${video.author} · ${_formatDuration(video.durationSeconds)}',
-      onTap: () => context.push('/video/$routeId'),
-      trailing: PopupMenuButton<String>(
-        tooltip: '更多操作',
-        onSelected: (value) => _handleAction(context, actions, value),
-        itemBuilder: (context) => const [
-          PopupMenuItem(value: 'play', child: Text('立即播放')),
-          PopupMenuItem(value: 'queue', child: Text('加入队列')),
+      onTap: () async {
+        if (cached) {
+          await actions.playFavoriteVideo(
+            video,
+            favoriteFolderId: folderId,
+          );
+          return;
+        }
+        context.push('/video/$routeId');
+      },
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _CacheButton(video: video, task: task, folderId: folderId),
+          PopupMenuButton<String>(
+            tooltip: '更多操作',
+            onSelected: (value) =>
+                _handleAction(context, actions, value, routeId, folderId),
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'play', child: Text('立即播放')),
+              PopupMenuItem(value: 'queue', child: Text('加入队列')),
+              PopupMenuItem(value: 'detail', child: Text('查看详情')),
+            ],
+            icon: const Icon(Icons.more_vert_rounded),
+          ),
         ],
-        icon: const Icon(Icons.more_vert_rounded),
       ),
     );
   }
@@ -231,18 +294,130 @@ class _FavoriteVideoTile extends ConsumerWidget {
     BuildContext context,
     LibraryActions actions,
     String action,
+    String routeId,
+    int folderId,
   ) async {
-    ActionResult result;
+    if (action == 'detail') {
+      context.push('/video/$routeId');
+      return;
+    }
     switch (action) {
       case 'play':
-        result = await actions.playEntry(bvid: video.bvid, aid: video.aid);
+        await actions.playFavoriteVideo(video, favoriteFolderId: folderId);
       case 'queue':
-        result = await actions.enqueueEntry(bvid: video.bvid, aid: video.aid);
+        await actions.enqueueEntry(
+          bvid: video.bvid,
+          aid: video.aid,
+          favoriteFolderId: folderId,
+        );
       default:
         return;
     }
-    if (context.mounted) showActionResult(context, result);
   }
+}
+
+class _CacheButton extends ConsumerWidget {
+  const _CacheButton({
+    required this.video,
+    required this.task,
+    required this.folderId,
+  });
+
+  final FavoriteVideo video;
+  final CacheTask? task;
+  final int folderId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final current = task;
+    final localAudio =
+        video.audioPath != null &&
+        video.audioPath!.isNotEmpty &&
+        File(video.audioPath!).existsSync();
+    if (current == null &&
+        !(localAudio && video.audioPath != null)) {
+      return IconButton(
+        tooltip: '缓存到本地（离线播放）',
+        onPressed: () => _startCache(context, ref),
+        icon: const Icon(Icons.download_for_offline_outlined),
+      );
+    }
+    if (current == null && localAudio) {
+      return IconButton(
+        tooltip: '已缓存 · 离线播放',
+        onPressed: () async {
+          await ref
+              .read(libraryActionsProvider)
+              .playFavoriteVideo(video, favoriteFolderId: folderId);
+        },
+        icon: Icon(Icons.offline_pin_rounded, color: colorScheme.primary),
+      );
+    }
+    switch (current!.status) {
+      case CacheStatus.completed:
+        return IconButton(
+          tooltip: '已缓存 · 离线播放',
+          onPressed: () async {
+            await ref
+                .read(libraryActionsProvider)
+                .playFavoriteVideo(video, favoriteFolderId: folderId);
+          },
+          icon: Icon(Icons.offline_pin_rounded, color: colorScheme.primary),
+        );
+      case CacheStatus.queued:
+      case CacheStatus.caching:
+        return Tooltip(
+          message: '正在缓存…',
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  value: current.progress,
+                  strokeWidth: 2.5,
+                ),
+              ),
+            ),
+          ),
+        );
+      case CacheStatus.paused:
+        return IconButton(
+          tooltip: '继续缓存',
+          onPressed: () =>
+              ref.read(cacheControllerProvider.notifier).resume(current.id),
+          icon: const Icon(Icons.play_arrow_rounded),
+        );
+      case CacheStatus.failed:
+        return IconButton(
+          tooltip: '缓存失败，点击重试',
+          onPressed: () =>
+              ref.read(cacheControllerProvider.notifier).retry(current.id),
+          icon: Icon(Icons.refresh_rounded, color: colorScheme.error),
+        );
+    }
+  }
+
+  Future<void> _startCache(BuildContext context, WidgetRef ref) async {
+    await ref
+        .read(libraryActionsProvider)
+        .cacheFavoriteVideo(video, favoriteFolderId: folderId);
+  }
+}
+
+CacheTask? _cacheTaskForVideo(List<CacheTask> tasks, FavoriteVideo video) {
+  CacheTask? fallback;
+  for (final task in tasks) {
+    final matchesBvid = video.bvid.isNotEmpty && task.track.bvid == video.bvid;
+    final matchesAid = video.aid > 0 && task.track.aid == video.aid;
+    if (!matchesBvid && !matchesAid) continue;
+    if (task.status == CacheStatus.completed) return task;
+    fallback ??= task;
+  }
+  return fallback;
 }
 
 class _LoadMoreFooter extends StatelessWidget {

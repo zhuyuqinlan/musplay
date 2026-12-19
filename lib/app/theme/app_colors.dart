@@ -77,7 +77,7 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color shimmerBase;
   final Color shimmerHighlight;
 
-  /// 成功状态（登录成功、下载完成）。
+  /// 成功状态（登录成功、缓存完成）。
   final Color success;
 
   /// 二维码前景（深色模块）与静区颜色。

@@ -12,7 +12,6 @@ import '../../data/models/auth_state.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/presentation/logout_confirm.dart';
 import '../../features/player/application/player_providers.dart';
-import '../../features/player/domain/player_state.dart';
 import '../../features/player/presentation/now_playing_page.dart';
 import '../../features/player/presentation/player_binding.dart';
 import '../../features/player/presentation/queue_panel.dart';
@@ -78,19 +77,6 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    // 监听播放状态：进入错误态时 SnackBar 提示；队列播放完毕回到空闲态时提示。
-    ref.listen(playerStateProvider, (previous, next) {
-      final prev = previous?.value;
-      final state = next.value;
-      if (state == null) return;
-      if (state.hasError && !(prev?.hasError ?? false)) {
-        _showSnackBar(state.errorMessage ?? '无法播放，请稍后重试');
-      } else if (state.status == PlayerStatus.completed &&
-          prev?.status != PlayerStatus.completed) {
-        _showSnackBar('队列已播放完毕');
-      }
-    });
-
     // 覆盖层级（自下而上）：内容区 → 全屏播放页 → 点击遮罩 → 队列面板。
     // 队列面板位于最上层，这样在全屏播放页内点「队列」也能看到。
     final content = Stack(
@@ -118,10 +104,7 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
             right: 0,
             width: AppTokens.queuePanelWidth,
             child: _QueuePanelSurface(
-              onCleared: () {
-                setState(() => _queueOpen = false);
-                _showSnackBar('已清空队列');
-              },
+              onCleared: () => setState(() => _queueOpen = false),
             ),
           ),
       ],
@@ -154,22 +137,6 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
     );
   }
 
-  /// 播放器相关的提示悬浮在播放栏上方，避免遮挡播放控制。
-  void _showSnackBar(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          margin: const EdgeInsets.fromLTRB(
-            16,
-            0,
-            16,
-            AppTokens.playerBarHeight + 12,
-          ),
-        ),
-      );
-  }
 }
 
 /// 桌面右侧 360px 队列面板容器：从右缘滑入 200ms，左侧 1px 描边分隔，无阴影。
@@ -230,6 +197,7 @@ class _PlayerBarHost extends ConsumerWidget {
       title: item?.title,
       subtitle: item?.author,
       coverUrl: item?.coverUrl,
+      coverPath: item?.coverPath,
       playing: state.isPlaying,
       loading: state.isBuffering,
       position: state.position,
@@ -692,26 +660,6 @@ class _MobileShell extends ConsumerWidget {
     final selectedIndex = primary.indexWhere(
       (destination) => destination.index == navigationShell.currentIndex,
     );
-
-    // 监听播放状态：进入错误态 / 队列播放完毕时提示。
-    ref.listen(playerStateProvider, (previous, next) {
-      final prev = previous?.value;
-      final state = next.value;
-      if (state == null) return;
-      final messenger = ScaffoldMessenger.of(context);
-      if (state.hasError && !(prev?.hasError ?? false)) {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(content: Text(state.errorMessage ?? '无法播放，请稍后重试')),
-          );
-      } else if (state.status == PlayerStatus.completed &&
-          prev?.status != PlayerStatus.completed) {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('队列已播放完毕')));
-      }
-    });
 
     final binding = watchPlayerBinding(ref);
     final state = binding.state;

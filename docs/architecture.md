@@ -22,7 +22,7 @@ features (UI + 页面状态)
 data/repositories (业务数据编排，缓存与错误转换)
         │ 调用
         ▼
-data/services (Bilibili API、播放引擎、下载、存储服务)
+data/services (Bilibili API、播放引擎、缓存、存储服务)
         │ 依赖
         ▼
 core (网络、存储、常量、工具)  +  platform (平台 Adapter)
@@ -84,7 +84,7 @@ features/<feature>/
 
 - 使用 GoRouter 的 `StatefulShellRoute.indexedStack`，每个导航目标对应一个 branch。
 - 导航目标统一定义在 `AppDestination` 枚举中，侧边栏、移动端底部导航与首页模块入口共用同一份数据。
-- 移动端底部导航显示 5 个主要目标（首页、搜索、收藏夹、下载、设置），历史通过首页「更多入口」进入。
+- 移动端底部导航显示 4 个主要目标（首页、搜索、收藏夹、设置），历史通过首页「更多入口」进入。
 
 ## 阶段 2 网络与数据层实现（已落地）
 
@@ -142,7 +142,7 @@ features/<feature>/
 - `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。
 - `features/player/application/player_providers.dart`：`playbackCoordinatorProvider`、`playerStateProvider`（StreamProvider 快照桥接，Riverpod 不保存第二份播放状态）、`resolvePlaybackStream`。
 - `features/player/application/video_comments_controller.dart`：当前曲目视频评论分页控制器（`videoCommentsProvider(aid)`，只读加载与加载更多，失败重试）。
-- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含三态播放顺序选择器与音质下拉框）、全屏播放页、只读评论区（`VideoCommentsPanel`）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。桌面歌曲详情页右侧展示评论区，点击侧边导航会收起详情页覆盖层。
+- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含播放顺序按钮与音质下拉框）、全屏播放页、只读评论区（`VideoCommentsPanel`）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。桌面歌曲详情页右侧展示评论区，点击侧边导航会收起详情页覆盖层。
 
 ### 测试策略
 
@@ -155,9 +155,11 @@ features/<feature>/
 | 数据 | 方案 | 阶段 |
 | --- | --- | --- |
 | 主题等轻量设置、播放进度记忆 | `shared_preferences` | 阶段 1 / 阶段 3（已实现） |
-| 播放列表、收藏、历史、本地音乐、下载任务 | SharedPreferences JSON（`core/storage/library_store.dart`） | 阶段 4（已实现） |
+| 最近播放、音频缓存任务元数据 | SharedPreferences JSON（`core/storage/library_store.dart`） | 阶段 4（已实现） |
+| 收藏夹、歌曲列表、缩略图与音频引用 | `<应用支持目录>/favorites.json`（`FavoritesCacheRepository`） | 阶段 4（已实现） |
+| 收藏夹缩略图与离线音频文件 | `<应用支持目录>/favorites/<收藏夹ID>/`（`cover_*` / `thumb_*` / `audio_*`） | 阶段 4（已实现） |
 | Bilibili 登录 Cookie | `flutter_secure_storage` | 阶段 2（已实现） |
-| 窗口尺寸 / 位置、关闭到托盘、桌面通知设置 | `shared_preferences` | 阶段 5（已实现） |
+| 窗口尺寸 / 位置、关闭到托盘 | `shared_preferences` | 阶段 5（已实现） |
 
 ## 网络与错误处理（阶段 2）
 
@@ -181,31 +183,32 @@ features/<feature>/
 - `data/services/video_api.dart`：搜索、视频详情与视频评论（`/x/v2/reply` 页码分页，只读）。
 - `data/services/user_content_api.dart`：收藏夹列表与分页内容、加入收藏夹（`/x/v3/fav/resource/deal`）、观看历史游标分页、UP 主空间投稿（WBI）；写接口通过 `BilibiliApiClient.postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF 参数。
 - `data/repositories/user_content_repository.dart`：用户内容仓库，供功能层 provider 注入。
-- `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）、`LocalPlaylist`、`RecentPlay`；只保存视频引用与音质偏好，不保存会过期的 URL，本地文件通过 `localPath` 直接播放。
-- `data/models/download_task.dart`：`DownloadTask` 与 `DownloadStatus`。
-- `core/storage/library_store.dart`：基于 SharedPreferences 的 JSON 列表存储；测试未注入 SharedPreferences 时回退为内存存储。
-- `data/repositories/local_library_repository.dart`：最近播放、本地音乐、下载任务的编解码与持久化。
-- `features/playlist/application/local_library_controller.dart`：`LocalLibraryController` 同步读取、变更后异步持久化，统一管理本地曲库状态。
-- `features/download/application/download_controller.dart`：下载任务队列与状态机，支持创建、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务与文件清理；完成时自动登记到本地音乐。
-- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、加入队列、加入收藏夹、用收藏夹覆盖播放队列与创建下载任务。
+- `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）与 `RecentPlay`；只保存视频引用与音质偏好，不保存会过期的 URL，缓存文件通过 `localPath` 直接播放。
+- `data/models/cache_task.dart`：`CacheTask` 与 `CacheStatus`。
+- `core/storage/app_paths.dart`：统一应用数据目录（`AppStoragePaths`），固定 `favorites.json` 与 `favorites/<收藏夹ID>/` 路径，避免文件散落。
+- `core/storage/library_store.dart`：基于 SharedPreferences 的最近播放 / 缓存任务列表存储；测试未注入 SharedPreferences 时回退为内存存储。
+- `data/repositories/local_library_repository.dart`：最近播放与缓存任务的编解码与持久化。
+- `data/repositories/favorites_cache_repository.dart`：用 `favorites.json` 保存收藏夹与已加载歌曲列表，缩略图 / 音频文件按收藏夹分目录存放，JSON 只记录相对路径引用；缺失缩略图后台并发下载；断网回退展示。
+- `features/playlist/application/local_library_controller.dart`：`LocalLibraryController` 同步读取、变更后异步持久化，管理最近播放。
+- `features/cache/application/cache_controller.dart`：缓存任务队列与状态机，支持播放时自动缓存（`onTrackStarted` → `autoCachePlayed` 写入所属收藏夹目录，播完前落盘）、手动缓存、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务、清理全部音频缓存与按 bvid / aid 查找已缓存本地曲目。
+- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、加入队列、加入收藏夹、用收藏夹覆盖播放队列与缓存指定视频；播放时优先使用已缓存本地文件。
+- 登录态与收藏夹离线：`AuthRepository` 在成功校验后缓存用户资料，断网时回退为本地登录态；`FavoritesController` 联网成功时写入 `favorites.json`，断网时回退展示列表、缩略图引用与已缓存音频。
 - 登录面板支持二维码、密码与短信三种方式：`LoginFormController` 管理页签、表单提交与短信倒计时；密码登录通过 `core/network/bilibili_app_signer.dart`（App 签名）与 `core/utils/rsa_public_key.dart`（RSA PKCS#1 v1.5 加密密码）调用 App 登录接口；短信登录先申请 B 站极验参数，由 `platform/captcha_browser_solver.dart` 启动本地临时 HTTP 页并调用系统浏览器加载 B 站同款极验脚本，验证结果回传后再调用 Web 短信接口；客户端下载 / 注册 / 找回密码 / 用户协议 / 隐私政策等外部链接通过 `platform/external_url_launcher.dart` 打开；不实现第三方 SSO 登录。
 
 ### 功能页面
 
-- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，即歌单，只展示设置中开启的收藏夹）；支持立即播放、加入队列与一键用整个收藏夹覆盖播放队列。
+- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，即歌单，只展示设置中开启的收藏夹）；播放歌曲时自动缓存音频到对应收藏夹文件夹，每首歌右侧保留缓存按钮（进度 / 重试 / 已缓存状态），支持立即播放、加入队列与一键用整个收藏夹覆盖播放队列；收藏夹、歌曲列表与文件引用本地持久化到 `favorites.json`，断网时展示离线提示并可直接播放已缓存歌曲。
 - 历史页：「最近播放」（本地）与「Bilibili 历史」（需登录，游标分页），支持播放、加入队列。
 - UP 主空间页：`/space/:mid` 展示空间投稿，支持播放 / 入队；视频详情页点击 UP 主进入。
-- 下载页：下载任务进度 / 状态、暂停 / 继续 / 重试 / 删除、播放已完成文件；「本地音乐」支持播放、入队与移除，并可通过 `file_selector` 导入本地音频复制到应用私有目录。
-- 视频详情页：加入收藏夹（仅列出设置中开启的收藏夹）、下载与播放操作；默认使用最佳音质，不提供本地收藏 / 歌单。
-- 设置页：登录后列出 Bilibili 收藏夹，可控制哪些收藏夹作为歌单显示在主界面（`favoriteVisibilityProvider`，持久化隐藏的 media_id）。
-- 播放器协调器通过 `onTrackStarted` 回调记录最近播放。
+- 视频详情页：加入收藏夹（仅列出设置中开启的收藏夹）与播放 / 入队操作；默认使用最佳音质，不提供本地收藏 / 歌单；下载入口已移除，离线缓存统一在收藏夹中完成。
+- 设置页：登录后列出 Bilibili 收藏夹，可控制哪些收藏夹作为歌单显示在主界面（`favoriteVisibilityProvider`，持久化隐藏的 media_id）；新增「离线缓存」分组与「清理所有缓存」按钮。
+- 播放器协调器通过 `onTrackStarted` 回调记录最近播放并触发自动缓存。
 
 ## 阶段 5 平台适配（已实现）
 
 - `platform/desktop/desktop_integration.dart`（仅 Linux / Windows 初始化）：
   - 窗口尺寸 / 位置记忆（`window.width/height/x/y`，防抖保存到 SharedPreferences）。
   - 系统托盘（`tray_manager`）与菜单：显示 / 隐藏窗口、播放 / 暂停、上一首、下一首、退出；关闭窗口默认最小化到托盘（可在设置页关闭），退出时真正关闭。
-  - 桌面通知：`DesktopNotifier` 尽力而为实现（Linux `notify-send`，Windows PowerShell Toast），切歌时提示，可在设置页关闭。
   - Mini Player：切换为 420×200 置顶小窗口并恢复原窗口边界；由 `MiniPlayerController` 管理，外壳在桌面端渲染 `MiniPlayerView`。
 - 快捷键：`app.dart` 使用 `CallbackShortcuts`（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）。
 - Android 适配：

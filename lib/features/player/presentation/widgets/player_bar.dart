@@ -26,6 +26,7 @@ class PlayerBar extends StatelessWidget {
     this.title,
     this.subtitle,
     this.coverUrl,
+    this.coverPath,
     this.playing = false,
     this.loading = false,
     this.position = Duration.zero,
@@ -59,6 +60,7 @@ class PlayerBar extends StatelessWidget {
   final String? title;
   final String? subtitle;
   final String? coverUrl;
+  final String? coverPath;
 
   final bool playing;
   final bool loading;
@@ -158,6 +160,7 @@ class PlayerBar extends StatelessWidget {
                             ? null
                             : subtitle ?? '从搜索或视频详情中选择音频开始播放',
                         coverUrl: coverUrl,
+                        coverPath: coverPath,
                         enabled: _hasTrack,
                         onTap: _hasTrack ? onOpenFullscreen : null,
                         compact: compact,
@@ -256,6 +259,7 @@ class _TrackInfo extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.coverUrl,
+    this.coverPath,
     required this.enabled,
     this.onTap,
     this.compact = false,
@@ -265,6 +269,7 @@ class _TrackInfo extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? coverUrl;
+  final String? coverPath;
   final bool enabled;
   final VoidCallback? onTap;
   final bool compact;
@@ -296,6 +301,7 @@ class _TrackInfo extends StatelessWidget {
                   child: PlayerCover(
                     size: compact ? 40 : AppTokens.coverSm,
                     url: coverUrl,
+                    imagePath: coverPath,
                     borderRadius: compact
                         ? BorderRadius.circular(AppTokens.radiusSm)
                         : null,

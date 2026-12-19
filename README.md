@@ -11,8 +11,8 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 | 阶段 1 | 项目基础：工程初始化、依赖、目录结构、主题、响应式布局、导航 | 已完成 |
 | 阶段 2 | Bilibili API：网络层、扫码登录、用户信息、搜索、视频信息、音频流 | 已完成 |
 | 阶段 3 | 播放器：统一播放接口、队列、进度控制、后台播放、系统媒体控制 | 已完成 |
-| 阶段 4 | 音乐管理：收藏夹、历史记录、本地音乐、下载 | 已完成 |
-| 阶段 5 | 平台适配：系统托盘、关闭到托盘、窗口记忆、桌面通知、快捷键、Mini Player、Android 后台播放 | 已完成 |
+| 阶段 4 | 音乐管理：收藏夹、历史记录、收藏夹离线缓存 | 已完成 |
+| 阶段 5 | 平台适配：系统托盘、关闭到托盘、窗口记忆、快捷键、Mini Player、Android 后台播放 | 已完成 |
 | 阶段 6 | 打包与发布：Windows 安装包、Linux DEB / RPM / AppImage、Android APK、GitHub Actions 发版 | 已完成 |
 
 详细进度与验证记录见 [docs/progress.md](docs/progress.md)。
@@ -22,9 +22,9 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - **Bilibili 账号**：扫码 / 密码 / 短信登录、退出登录、登录态持久化、Cookie 安全存储、用户信息、登录过期检测。
 - **音乐内容**：收藏夹（分页，仅展示设置中开启的收藏夹，支持一键用整个收藏夹覆盖播放队列）、收藏、观看历史、视频搜索、BV / AV 号与链接解析、视频详情。
 - **音频播放**：Bilibili 音频流解析（DASH / 杜比 / Hi-Res 无损，按接口实际返回排序）、播放控制、进度拖动、音量、倍速、循环、随机、播放队列、后台播放、错误重试、断点恢复、系统媒体按键。
-- **本地音乐管理**：本地歌单（创建 / 重命名 / 删除 / 曲目增删 / 批量播放与入队）、本地收藏、最近播放、下载完成与手动导入的本地音频播放。
-- **下载**：合法可访问音频资源的下载任务管理、进度展示、断点续传、暂停与继续、重试、删除与文件清理。
-- **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、桌面通知、快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）、Mini Player 小窗口、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
+- **收藏夹离线缓存**：播放收藏夹歌曲时自动把音频缓存到对应收藏夹文件夹（播完前落盘），也保留右侧缓存按钮支持进度、暂停 / 继续与失败重试；收藏夹列表、歌曲列表与缩略图引用保存在 `favorites.json`，缩略图和音频文件按收藏夹分目录存放，断网可查看列表与缩略图并直接播放已缓存音频；设置页提供「清理所有缓存」。
+- **最近播放**：本地记录最近播放曲目，可离线重播或加入队列。
+- **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）、Mini Player 小窗口、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
 - **Android**：后台播放前台服务、通知栏与锁屏媒体控制、耳机按键、音频焦点、通知权限请求、预测性返回适配。
 
 ## 技术栈
@@ -33,8 +33,8 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [material_ui](https://pub.dev/packages/material_ui)（Flutter 官方 Material UI 库）
 - [flutter_riverpod](https://pub.dev/packages/flutter_riverpod)（状态管理）
 - [go_router](https://pub.dev/packages/go_router)（页面路由）
-- [dio](https://pub.dev/packages/dio)（HTTP 请求 / 音频下载）
-- [shared_preferences](https://pub.dev/packages/shared_preferences)（主题、设置、本地曲库与下载任务元数据）
+- [dio](https://pub.dev/packages/dio)（HTTP 请求 / 音频缓存）
+- [shared_preferences](https://pub.dev/packages/shared_preferences)（主题、设置、最近播放与缓存任务元数据）
 - [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage)（Bilibili Cookie 与 refresh_token 安全存储）
 - [qr_flutter](https://pub.dev/packages/qr_flutter)（登录二维码渲染）
 - [crypto](https://pub.dev/packages/crypto)（WBI 签名 MD5）
@@ -45,8 +45,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [audio_service_mpris](https://pub.dev/packages/audio_service_mpris)（Linux MPRIS 2.0）
 - [audio_service_win](https://pub.dev/packages/audio_service_win)（Windows SMTC）
 - [audio_session](https://pub.dev/packages/audio_session)（音频会话与中断处理）
-- [path_provider](https://pub.dev/packages/path_provider)（应用数据 / 下载目录）
-- [file_selector](https://pub.dev/packages/file_selector)（本地音频导入）
+- [path_provider](https://pub.dev/packages/path_provider)（统一应用数据目录：收藏夹 JSON、缩略图与离线音频文件）
 - [window_manager](https://pub.dev/packages/window_manager) + [tray_manager](https://pub.dev/packages/tray_manager)（桌面窗口管理与系统托盘）
 
 依赖许可证审计记录见 [docs/licenses.md](docs/licenses.md)。
@@ -64,7 +63,7 @@ lib/
 ├── core/                 # 通用基础设施
 │   ├── constants/
 │   ├── network/          # Dio 客户端、Cookie、WBI 签名、统一错误处理
-│   ├── storage/          # SharedPreferences / 安全存储 / 本地曲库 JSON 存储
+│   ├── storage/          # SharedPreferences / 安全存储 / 统一应用数据目录
 │   ├── utils/
 │   └── widgets/
 ├── data/                 # 模型、仓库与服务
@@ -80,10 +79,10 @@ lib/
 │   ├── favorites/
 │   ├── history/
 │   ├── player/
-│   ├── download/
+│   ├── cache/
 │   └── settings/
 ├── platform/             # 平台适配器
-│   └── desktop/          # 窗口记忆、系统托盘、桌面通知
+│   └── desktop/          # 窗口记忆、系统托盘
 └── main.dart
 
 packaging/
@@ -94,6 +93,35 @@ packaging/
 ```
 
 架构设计见 [docs/architecture.md](docs/architecture.md)，视觉与交互规范见 [docs/design.md](docs/design.md)。
+
+## 应用数据目录
+
+运行时由 Musplay 写入的文件统一放在系统应用支持目录下，不散落在其他位置：
+
+| 平台 | 统一数据目录 |
+| --- | --- |
+| Linux | `~/.local/share/com.zhuyuqinlan.musplay/` |
+| Windows | `%APPDATA%\zhuyuqinlan\Musplay\` |
+| Android | 应用私有 `files` 目录（`/data/user/0/com.zhuyuqinlan.musplay/files/`） |
+
+目录结构：
+
+```text
+<应用数据目录>/
+├── favorites.json                    # 收藏夹、歌曲列表及缩略图 / 音频文件相对路径引用
+└── favorites/
+    ├── <收藏夹 ID>/                  # 每个 Bilibili 收藏夹单独一个文件夹
+    │   ├── cover_<hash>.<ext>        # 收藏夹封面缩略图
+    │   ├── thumb_<hash>.<ext>        # 收藏夹歌曲缩略图
+    │   └── audio_<曲目ID>_<音质ID>.<ext>  # 播放时自动缓存的离线音频
+    └── _played/                      # 不属于任何收藏夹的播放缓存音频
+```
+
+- `favorites.json` 只保存元数据与相对路径引用，不内嵌图片 / 音频内容；缩略图与音频文件都在各自收藏夹文件夹内。
+- 播放收藏夹歌曲（或点击缓存按钮）时，`CacheController` 会把音频写入对应收藏夹目录，并在完成后把 `audio_file` 引用写回 `favorites.json`。
+- 设置页「清理所有缓存」只删除 `audio_*` 离线音频与任务记录，保留 `favorites.json` 与缩略图。
+- 主题、设置、最近播放、缓存任务元数据仍由系统 `SharedPreferences` 管理；Bilibili Cookie / `refresh_token` 由系统安全存储（密钥环 / 凭据管理器 / Android Keystore）管理，这两类数据不在应用数据目录中。
+- 构建期缓存的 libmpv 在 `~/.cache/musplay/libmpv`（仅构建时使用，不是运行时应用数据）。
 
 ## 开发环境
 

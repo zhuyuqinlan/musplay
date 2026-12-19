@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/network/network_providers.dart';
+import '../core/storage/app_paths.dart';
 import 'repositories/audio_stream_repository.dart';
 import 'repositories/auth_repository.dart';
+import 'repositories/favorites_cache_repository.dart';
 import 'repositories/user_content_repository.dart';
 import 'repositories/video_repository.dart';
 import 'services/auth_api.dart';
@@ -47,3 +49,14 @@ final videoRepositoryProvider = Provider<VideoRepository>(
 final userContentRepositoryProvider = Provider<UserContentRepository>(
   (ref) => UserContentRepository(api: ref.watch(userContentApiProvider)),
 );
+
+final favoritesCacheRepositoryProvider = Provider<FavoritesCacheRepository>((
+  ref,
+) {
+  final repository = FavoritesCacheRepository(
+    ref.watch(appStoragePathsProvider),
+    ref.watch(dioProvider),
+  );
+  ref.onDispose(repository.dispose);
+  return repository;
+});

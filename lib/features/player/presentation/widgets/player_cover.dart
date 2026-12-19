@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/theme/app_tokens.dart';
@@ -12,12 +14,16 @@ class PlayerCover extends StatelessWidget {
     super.key,
     required this.size,
     this.url,
+    this.imagePath,
     this.borderRadius,
     this.iconSize,
   });
 
   final double size;
   final String? url;
+
+  /// 本地缓存的缩略图文件路径；存在时优先于网络地址。
+  final String? imagePath;
 
   /// 圆角，默认按尺寸自动选择。
   final BorderRadius? borderRadius;
@@ -47,35 +53,44 @@ class PlayerCover extends StatelessWidget {
     );
 
     final source = url;
+    final localPath = imagePath;
+    Widget child;
+    if (localPath != null && localPath.isNotEmpty) {
+      child = Image.file(
+        File(localPath),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) =>
+            placeholder(Icons.broken_image_outlined),
+      );
+    } else if (source != null && source.isNotEmpty) {
+      child = Image.network(
+        source,
+        fit: BoxFit.cover,
+        headers: BilibiliConstants.streamHeaders,
+        errorBuilder: (context, error, stackTrace) =>
+            placeholder(Icons.broken_image_outlined),
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return Container(
+            color: colorScheme.surfaceContainerHighest,
+            alignment: Alignment.center,
+            child: placeholderIconSize >= 24
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+          );
+        },
+      );
+    } else {
+      child = placeholder(Icons.music_note_rounded);
+    }
     return ClipRRect(
       borderRadius: radius,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: source == null || source.isEmpty
-            ? placeholder(Icons.music_note_rounded)
-            : Image.network(
-                source,
-                fit: BoxFit.cover,
-                headers: BilibiliConstants.streamHeaders,
-                errorBuilder: (context, error, stackTrace) =>
-                    placeholder(Icons.broken_image_outlined),
-                loadingBuilder: (context, child, progress) {
-                  if (progress == null) return child;
-                  return Container(
-                    color: colorScheme.surfaceContainerHighest,
-                    alignment: Alignment.center,
-                    child: placeholderIconSize >= 24
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : null,
-                  );
-                },
-              ),
-      ),
+      child: SizedBox(width: size, height: size, child: child),
     );
   }
 }

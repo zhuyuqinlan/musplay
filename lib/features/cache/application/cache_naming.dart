@@ -11,7 +11,7 @@ String sanitizeFileName(String input) {
 }
 
 /// 根据音频流来源推断本地文件扩展名。
-String downloadFileExtension(AudioStream stream) {
+String cacheFileExtension(AudioStream stream) {
   final codecs = stream.codecs.toLowerCase();
   final mime = stream.mimeType.toLowerCase();
   if (stream.source == AudioSource.flac ||
@@ -19,17 +19,25 @@ String downloadFileExtension(AudioStream stream) {
       mime.contains('flac')) {
     return '.flac';
   }
-  if (mime.contains('ogg') || codecs.contains('opus') || codecs.contains('vorbis')) {
+  if (mime.contains('ogg') ||
+      codecs.contains('opus') ||
+      codecs.contains('vorbis')) {
     return '.ogg';
   }
   if (mime.contains('mpeg') || codecs.contains('mp3')) return '.mp3';
   return '.m4a';
 }
 
-/// 生成下载文件名：`曲目标题-音质-bvid.ext`。
-String downloadFileName(StoredTrack track, AudioStream stream) {
+/// 生成缓存文件名：`曲目标题-音质-bvid.ext`。
+String cacheFileName(StoredTrack track, AudioStream stream) {
   final base = sanitizeFileName(
     '${track.title}-${stream.qualityLabel}-${track.bvid.isEmpty ? 'av${track.aid}' : track.bvid}',
   );
-  return '$base${downloadFileExtension(stream)}';
+  return '$base${cacheFileExtension(stream)}';
+}
+
+/// 自动缓存音频文件名：`audio_<曲目ID>_<音质 ID>.<ext>`。
+String autoCacheAudioFileName(StoredTrack track, AudioStream stream) {
+  final base = sanitizeFileName('${track.id}_${stream.id}');
+  return 'audio_$base${cacheFileExtension(stream)}';
 }

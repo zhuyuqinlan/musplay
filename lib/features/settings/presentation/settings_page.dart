@@ -12,8 +12,10 @@ import '../../../core/utils/error_message.dart';
 import '../../../core/widgets/page_scaffold.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/auth_state.dart';
+import '../../../data/models/cache_task.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/presentation/logout_confirm.dart';
+import '../../cache/application/cache_controller.dart';
 import '../../favorites/application/favorite_visibility_controller.dart';
 import '../../favorites/application/favorites_controller.dart';
 import '../application/theme_mode_controller.dart';
@@ -36,6 +38,11 @@ class SettingsPage extends ConsumerWidget {
     final isLoggedIn = authAsync.value is AuthLoggedIn;
     final foldersAsync = isLoggedIn ? ref.watch(favoriteFoldersProvider) : null;
     final hiddenFolders = ref.watch(favoriteVisibilityProvider);
+    final cacheTasks = ref.watch(cacheControllerProvider);
+    final cachedCount = cacheTasks
+        .where((task) => task.status == CacheStatus.completed)
+        .length;
+    final hasCacheTasks = cacheTasks.isNotEmpty;
 
     return PageScaffold(
       title: '设置',
@@ -323,36 +330,67 @@ class SettingsPage extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             Card(
+              child: SwitchListTile(
+                title: const Text('关闭窗口时最小化到托盘'),
+                subtitle: const Text('点击窗口关闭按钮时隐藏到系统托盘，继续后台播放'),
+                value: store.readCloseToTray(),
+                onChanged: (value) async {
+                  await store.writeCloseToTray(value);
+                  if (context.mounted) {
+                    // 触发重建以反映开关状态
+                    ref.invalidate(settingsStoreProvider);
+                  }
+                },
+              ),
+            ),
+          ],
+          const SizedBox(height: 28),
+          Text(
+            '离线缓存',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SwitchListTile(
-                    title: const Text('关闭窗口时最小化到托盘'),
-                    subtitle: const Text('点击窗口关闭按钮时隐藏到系统托盘，继续后台播放'),
-                    value: store.readCloseToTray(),
-                    onChanged: (value) async {
-                      await store.writeCloseToTray(value);
-                      if (context.mounted) {
-                        // 触发重建以反映开关状态
-                        ref.invalidate(settingsStoreProvider);
-                      }
-                    },
+                  Text(
+                    cachedCount > 0
+                        ? '已缓存 $cachedCount 首音频'
+                        : hasCacheTasks
+                        ? '有 ${cacheTasks.length} 个缓存任务未完成'
+                        : '暂无离线缓存',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  const Divider(indent: 20, endIndent: 20),
-                  SwitchListTile(
-                    title: const Text('桌面通知'),
-                    subtitle: const Text('切换曲目时发送系统桌面通知'),
-                    value: store.readDesktopNotifications(),
-                    onChanged: (value) async {
-                      await store.writeDesktopNotifications(value);
-                      if (context.mounted) {
-                        ref.invalidate(settingsStoreProvider);
-                      }
-                    },
+                  const SizedBox(height: 4),
+                  Text(
+                    '播放收藏夹歌曲时会自动缓存音频。清理会删除全部离线音频文件，不会影响收藏夹列表、缩略图与设置。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: hasCacheTasks
+                          ? () => _confirmClearCache(context, ref)
+                          : null,
+                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                      label: const Text('清理所有缓存'),
+                    ),
                   ),
                 ],
               ),
             ),
-          ],
+          ),
           const SizedBox(height: 28),
           Text(
             '关于',
@@ -402,6 +440,28 @@ class SettingsPage extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmClearCache(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清理所有缓存？'),
+        content: const Text('将删除全部已缓存的离线音频文件，收藏夹列表不会被清除。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(cacheControllerProvider.notifier).clearAll();
   }
 
   Future<void> _showAcknowledgements(BuildContext context) {

@@ -99,6 +99,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
           child: PlayerCover(
             size: coverSize,
             url: item?.coverUrl,
+            imagePath: item?.coverPath,
             borderRadius: BorderRadius.circular(AppTokens.radiusLg),
             iconSize: 64,
           ),

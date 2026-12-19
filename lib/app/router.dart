@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/auth/presentation/login_page.dart';
-import '../features/download/presentation/downloads_page.dart';
 import '../features/favorites/presentation/favorites_page.dart';
 import '../features/history/presentation/history_page.dart';
 import '../features/home/presentation/home_page.dart';
@@ -59,6 +58,5 @@ Widget _pageFor(AppDestination destination) => switch (destination) {
   AppDestination.search => const SearchPage(),
   AppDestination.favorites => const FavoritesPage(),
   AppDestination.history => const HistoryPage(),
-  AppDestination.downloads => const DownloadsPage(),
   AppDestination.settings => const SettingsPage(),
 };

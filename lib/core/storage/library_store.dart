@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 本地曲库 / 下载任务使用的 SharedPreferences JSON 存储。
+/// 最近播放 / 缓存任务元数据使用的 SharedPreferences JSON 存储。
 class LibraryStore {
   LibraryStore(this._preferences);
 
@@ -10,8 +10,7 @@ class LibraryStore {
   LibraryStore.memory() : _preferences = null;
 
   static const String recentKey = 'library.recent';
-  static const String localTracksKey = 'library.local_tracks';
-  static const String downloadsKey = 'library.downloads';
+  static const String cacheTasksKey = 'library.cache_tasks';
 
   final SharedPreferences? _preferences;
   final Map<String, String> _memory = {};
@@ -25,6 +24,15 @@ class LibraryStore {
       return;
     }
     await prefs.setString(key, value);
+  }
+
+  Future<void> _removeRaw(String key) async {
+    final prefs = _preferences;
+    if (prefs == null) {
+      _memory.remove(key);
+      return;
+    }
+    await prefs.remove(key);
   }
 
   List<Map<String, dynamic>> readList(String key) {
@@ -47,6 +55,34 @@ class LibraryStore {
       await _writeRaw(key, jsonEncode(items));
     } catch (_) {
       // 本地持久化失败不影响当前会话使用
+    }
+  }
+
+  Map<String, dynamic>? readMap(String key) {
+    final raw = _readRaw(key);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writeMap(String key, Map<String, dynamic> value) async {
+    try {
+      await _writeRaw(key, jsonEncode(value));
+    } catch (_) {
+      // 本地持久化失败不影响当前会话使用
+    }
+  }
+
+  Future<void> remove(String key) async {
+    try {
+      await _removeRaw(key);
+    } catch (_) {
+      // 忽略删除失败
     }
   }
 }

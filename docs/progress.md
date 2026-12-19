@@ -129,7 +129,7 @@
 - 下载管理：`DownloadTask` 模型、`DownloadController`（任务队列、Dio 流式下载、`Range` 断点续传、进度节流更新、暂停 / 继续 / 重试 / 删除、完成后登记本地音乐）；下载目录使用 `path_provider` 的应用支持目录。
 - 本地音频播放：`PlaybackItem` 支持 `localPath` / JSON 快照转换，`resolvePlaybackStream` 对本地文件直接返回 `AudioStream.local`；播放协调器通过 `onTrackStarted` 记录最近播放。
 - 本地导入：`file_selector` 选择音频文件并复制到应用私有目录，加入本地音乐。
-- 页面：收藏夹页（Bilibili 收藏夹，只展示设置中开启的收藏夹，支持一键用整个收藏夹覆盖播放队列）、历史页（本地最近播放 + Bilibili 历史）、下载页（任务管理 + 本地音乐 + 导入）、UP 主空间投稿页（视频详情点击 UP 主进入）；视频详情页新增加入收藏夹 / 下载所选音频流；统一 `LibraryActions` 处理播放、入队、解析与 SnackBar 反馈。
+- 页面：收藏夹页（Bilibili 收藏夹，只展示设置中开启的收藏夹，支持一键用整个收藏夹覆盖播放队列）、历史页（本地最近播放 + Bilibili 历史）、下载页（任务管理 + 本地音乐 + 导入）、UP 主空间投稿页（视频详情点击 UP 主进入）；视频详情页新增加入收藏夹 / 下载所选音频流；统一 `LibraryActions` 处理播放、入队与解析。
 - 主题与首页：更新阶段进度与首页说明；设置页新增桌面设置分组。
 - 文档：更新 `README.md`、`AGENTS.md`、`docs/architecture.md`、`docs/licenses.md`、`docs/progress.md`。
 
@@ -147,11 +147,10 @@
 
 ### 已完成内容
 
-- 桌面集成：`platform/desktop/desktop_integration.dart`（窗口尺寸 / 位置记忆、系统托盘菜单、关闭到托盘、Mini Player 窗口切换、切歌通知）；仅在 Linux / Windows `main()` 中初始化，测试与移动端不触发。
-- 桌面通知：`DesktopNotifier`（Linux `notify-send`，Windows PowerShell Toast，失败静默忽略）。
+- 桌面集成：`platform/desktop/desktop_integration.dart`（窗口尺寸 / 位置记忆、系统托盘菜单、关闭到托盘、Mini Player 窗口切换）；仅在 Linux / Windows `main()` 中初始化，测试与移动端不触发。
 - Mini Player：`MiniPlayerController` + `MiniPlayerView`，全屏播放页右上角按钮或 `Ctrl+Shift+M` 切换。
 - 快捷键：`CallbackShortcuts` 绑定 `Ctrl+Space`、`Ctrl+←/→`、`Ctrl+Shift+M`。
-- 设置项：关闭到托盘、桌面通知开关，持久化到 SharedPreferences。
+- 设置项：关闭到托盘开关，持久化到 SharedPreferences。
 - 品牌资源：`assets/icons/app_icon.png`、`app_icon_512.png`、`tray_icon.png`，更新 Windows `app_icon.ico` 与 Android 启动图标；新增 Android 通知图标矢量 `drawable/ic_stat_music.xml`。
 - Android 适配：Manifest 增加 `POST_NOTIFICATIONS`、`allowBackup=false`、`enableOnBackInvokedCallback=true`；`MainActivity` 请求通知权限；`android/app/build.gradle.kts` 支持 `android/key.properties` release 签名配置（缺省回退 debug 签名）；`AudioServiceConfig` 指定通知图标。
 - 依赖审计：新增 `path_provider`、`file_selector`、`window_manager`、`tray_manager`（均与 MIT 兼容，详见 `docs/licenses.md`）。
@@ -200,3 +199,20 @@
 | `.github/workflows/release.yml` YAML 解析 | 通过（`yaml.safe_load`） |
 
 未在本机验证：GitHub Actions 远端执行（Linux arm64 / Windows amd64·arm64 构建环境、Inno Setup 安装、GPG 签名与 Release 发布需在推送到 GitHub 后确认）；本地 Fedora 环境缺少 `rpmsign`，deb/rpm 签名与校验步骤需在 CI 的 Ubuntu 环境验证；本地已验证 GPG 私钥派生 Android 签名密钥后可成功构建并签名 release APK（apksigner 校验通过）。
+
+
+## 后续更新：收藏夹离线缓存与下载功能移除（2026-12-19）
+
+- 移除下载入口与下载页：删除 `AppDestination.downloads`、`DownloadsPage`、视频详情页下载按钮及 `file_selector` 本地导入依赖。
+- 收藏夹离线缓存：新增 `CacheTask` / `CacheController`（`features/cache`）与缓存目录 `audio_cache`；收藏夹歌曲右侧提供缓存按钮，支持进度、暂停 / 继续、失败重试与已缓存离线播放；设置页新增「清理所有缓存」按钮（二次确认）。
+- 收藏夹离线列表：`FavoritesCacheRepository` 持久化收藏夹与各收藏夹已加载歌曲快照；`FavoritesController` 联网成功后写入快照，断网时回退展示并标记离线提示；`AuthRepository` 缓存用户资料，断网时恢复本地登录态；`LibraryActions` 播放 / 入队时优先使用已缓存本地文件。
+- 登录页保持 git HEAD 原始实现：扫码 / 密码 / 短信三种登录方式与原始登录面板布局均未改动（不保留本次任务中对登录页的布局调整）。
+- 验证：`flutter analyze` 无问题；`flutter test` 全部通过（新增缓存控制器 / 命名、收藏夹离线快照与离线播放、设置页清理缓存、认证离线回退测试）。
+
+### 收藏夹 JSON 存储与自动缓存调整（2026-12-19）
+
+- 移除 SQLite 方案，收藏夹元数据改为统一数据目录下的 `favorites.json`，JSON 只记录缩略图与音频文件的相对路径引用。
+- 每个收藏夹使用独立文件夹 `favorites/<收藏夹ID>/` 存放 `cover_*`、`thumb_*` 与 `audio_*` 文件；非收藏夹播放缓存使用 `favorites/_played/`。
+- 播放曲目开始时（`onTrackStarted` → `CacheController.autoCachePlayed`）自动下载音频到所属收藏夹目录，播完前落盘，并将 `audio_file` / `audio_refs` 写回 JSON；手动缓存按钮继续保留。
+- 设置页「清理所有缓存」只清除 `audio_*` 离线音频与任务记录，保留 `favorites.json` 与缩略图；README 增加统一应用数据目录与文件夹说明。
+- 验证：`flutter analyze` 无问题；`flutter test` 全部通过（91 个测试）。

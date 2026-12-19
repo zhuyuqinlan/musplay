@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/network/bilibili_exception.dart';
 import '../../core/storage/secure_store.dart';
 import '../models/auth_state.dart';
@@ -12,29 +14,70 @@ class AuthRepository {
   AuthRepository({required this.api, required this.secureStore});
 
   static const String _refreshTokenKey = 'bilibili.refresh_token';
+  static const String _cachedUserKey = 'bilibili.cached_user';
 
   final AuthApi api;
   final SecureKeyValueStore secureStore;
 
   /// 从本地 Cookie 恢复登录态，并通过 nav 接口校验。
+  ///
+  /// 断网时回退到上次成功登录保存的用户资料，便于离线查看收藏夹缓存。
   Future<AuthState> restoreSession() async {
     final cookieStore = api.cookieStore;
     await cookieStore.ensureLoaded();
     if (!cookieStore.hasSessionCookie) return const AuthLoggedOut();
 
-    final response = await api.fetchNavRaw();
+    final Map<String, dynamic> response;
+    try {
+      response = await api.fetchNavRaw();
+    } on BilibiliNetworkException {
+      final cached = await _readCachedUser();
+      if (cached != null) return AuthLoggedIn(cached);
+      rethrow;
+    }
     final code = asInt(response['code']);
     final data = response['data'];
 
     if (code == 0 && data is Map) {
       final map = Map<String, dynamic>.from(data);
       if (map['isLogin'] == true) {
-        return AuthLoggedIn(BilibiliUser.fromNavData(map));
+        final user = BilibiliUser.fromNavData(map);
+        await _saveCachedUser(user);
+        return AuthLoggedIn(user);
       }
+      await _clearCachedUser();
       return const AuthLoggedOut();
     }
     if (code == -101) return const AuthExpired();
     throw BilibiliException.fromApi(code, asString(response['message']));
+  }
+
+  Future<void> _saveCachedUser(BilibiliUser user) async {
+    try {
+      await secureStore.write(_cachedUserKey, jsonEncode(user.toJson()));
+    } catch (_) {
+      // 安全存储不可用时忽略缓存，不影响登录
+    }
+  }
+
+  Future<BilibiliUser?> _readCachedUser() async {
+    try {
+      final raw = await secureStore.read(_cachedUserKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      return BilibiliUser.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _clearCachedUser() async {
+    try {
+      await secureStore.delete(_cachedUserKey);
+    } catch (_) {
+      // 忽略删除失败
+    }
   }
 
   Future<QrCodeInfo> startQrLogin() => api.generateQrCode();
@@ -95,6 +138,7 @@ class AuthRepository {
     } catch (_) {
       // 忽略安全存储删除失败
     }
+    await _clearCachedUser();
   }
 
   bool get persistenceAvailable => api.cookieStore.persistenceAvailable;

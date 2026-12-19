@@ -48,7 +48,7 @@ class PlayerBinding {
   void toggleShuffle() => coordinator.setShuffle(!state.shuffle);
   void cycleRepeat() => coordinator.setRepeatMode(_nextRepeatMode);
 
-  /// 设置三态播放顺序（随机 / 列表循环 / 单曲循环 / 顺序播放）。
+  /// 设置播放顺序（随机 / 列表循环 / 单曲循环 / 顺序播放）。
   void setPlaybackMode(PlayerPlaybackMode mode) {
     switch (mode) {
       case PlayerPlaybackMode.sequential:

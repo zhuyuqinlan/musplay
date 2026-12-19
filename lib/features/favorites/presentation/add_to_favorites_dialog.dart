@@ -6,7 +6,6 @@ import '../../../data/models/auth_state.dart';
 import '../../../data/models/user_content.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../library/application/library_actions_controller.dart';
-import '../../library/presentation/library_widgets.dart';
 import '../application/favorite_visibility_controller.dart';
 import '../application/favorites_controller.dart';
 
@@ -19,23 +18,11 @@ Future<void> showAddToFavoritesDialog(
   final AuthState auth;
   try {
     auth = await ref.read(authControllerProvider.future);
-  } catch (error) {
-    if (context.mounted) {
-      showActionResult(
-        context,
-        ActionResult.failure(errorMessageFor(error)),
-      );
-    }
+  } catch (_) {
     return;
   }
   if (!context.mounted) return;
-  if (auth is! AuthLoggedIn) {
-    showActionResult(
-      context,
-      const ActionResult.failure('请先登录 Bilibili 账号后加入收藏夹'),
-    );
-    return;
-  }
+  if (auth is! AuthLoggedIn) return;
 
   final selected = await showDialog<FavoriteFolder>(
     context: context,
@@ -43,14 +30,13 @@ Future<void> showAddToFavoritesDialog(
   );
   if (selected == null || !context.mounted) return;
 
-  final result = await ref
+  await ref
       .read(libraryActionsProvider)
       .addEntryToFavorites(
         aid: aid,
         mediaId: selected.mediaId,
         folderTitle: selected.title,
       );
-  if (context.mounted) showActionResult(context, result);
 }
 
 class _AddToFavoritesDialog extends ConsumerWidget {

@@ -8,6 +8,7 @@ class FavoriteFolder {
     required this.title,
     required this.mediaCount,
     required this.coverUrl,
+    this.coverPath,
   });
 
   final int mediaId;
@@ -15,8 +16,28 @@ class FavoriteFolder {
   final int mediaCount;
   final String coverUrl;
 
+  /// 本地缓存的封面缩略图文件路径，在线加载时为 null。
+  final String? coverPath;
+
+  FavoriteFolder copyWith({String? coverPath}) => FavoriteFolder(
+    mediaId: mediaId,
+    title: title,
+    mediaCount: mediaCount,
+    coverUrl: coverUrl,
+    coverPath: coverPath ?? this.coverPath,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': mediaId,
+    'title': title,
+    'media_count': mediaCount,
+    'cover': coverUrl,
+    if (coverPath != null) 'cover_path': coverPath,
+  };
+
   factory FavoriteFolder.fromJson(Map<String, dynamic> json) {
     final id = asInt(json['id'], fallback: asInt(json['fid']));
+    final coverPath = asString(json['cover_path'] ?? json['cover_file']);
     return FavoriteFolder(
       mediaId: id,
       title: asString(json['title'], fallback: '未命名收藏夹'),
@@ -24,6 +45,7 @@ class FavoriteFolder {
       coverUrl: normalizeBilibiliUrl(
         asString(json['cover'] ?? json['cover_url']),
       ),
+      coverPath: coverPath.isEmpty ? null : coverPath,
     );
   }
 }
@@ -37,6 +59,8 @@ class FavoriteVideo {
     required this.author,
     required this.coverUrl,
     required this.durationSeconds,
+    this.coverPath,
+    this.audioPath,
   });
 
   final int aid;
@@ -46,21 +70,49 @@ class FavoriteVideo {
   final String coverUrl;
   final int durationSeconds;
 
+  /// 本地缓存的封面缩略图文件路径，在线加载时为 null。
+  final String? coverPath;
+
+  /// 本地缓存的音频文件路径，尚未缓存时为 null。
+  final String? audioPath;
+
+  FavoriteVideo copyWith({String? coverPath, String? audioPath}) =>
+      FavoriteVideo(
+        aid: aid,
+        bvid: bvid,
+        title: title,
+        author: author,
+        coverUrl: coverUrl,
+        durationSeconds: durationSeconds,
+        coverPath: coverPath ?? this.coverPath,
+        audioPath: audioPath ?? this.audioPath,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'aid': aid,
+    'bvid': bvid,
+    'title': title,
+    'author': author,
+    'cover': coverUrl,
+    'duration': durationSeconds,
+    if (coverPath != null) 'cover_path': coverPath,
+    if (audioPath != null) 'audio_path': audioPath,
+  };
+
   factory FavoriteVideo.fromJson(Map<String, dynamic> json) {
     final upper = json['upper'];
     final upperMap = upper is Map ? upper : const <String, dynamic>{};
+    final coverPath = asString(json['cover_path'] ?? json['cover_file']);
+    final audioPath = asString(json['audio_path'] ?? json['audio_file']);
     return FavoriteVideo(
       aid: asInt(json['aid'], fallback: asInt(json['id'])),
       bvid: asString(json['bvid']),
       title: stripHtmlTags(asString(json['title'])).trim(),
-      author: asString(
-        upperMap['name'] ?? json['author'],
-        fallback: '未知 UP 主',
-      ),
-      coverUrl: normalizeBilibiliUrl(
-        asString(json['cover'] ?? json['pic']),
-      ),
+      author: asString(upperMap['name'] ?? json['author'], fallback: '未知 UP 主'),
+      coverUrl: normalizeBilibiliUrl(asString(json['cover'] ?? json['pic'])),
       durationSeconds: parseDurationValue(json['duration']),
+      coverPath: coverPath.isEmpty ? null : coverPath,
+      audioPath: audioPath.isEmpty ? null : audioPath,
     );
   }
 }
@@ -120,17 +172,14 @@ class BilibiliHistoryItem {
       aid: asInt(historyMap['oid'], fallback: asInt(json['aid'])),
       bvid: asString(
         historyMap['bvid'],
-        fallback: asString(json['bvid'], fallback: asString(firstVideo['bvid'])),
+        fallback: asString(
+          json['bvid'],
+          fallback: asString(firstVideo['bvid']),
+        ),
       ),
-      cid: asInt(
-        historyMap['cid'],
-        fallback: asInt(firstVideo['cid']),
-      ),
+      cid: asInt(historyMap['cid'], fallback: asInt(firstVideo['cid'])),
       title: stripHtmlTags(asString(json['title'])).trim(),
-      author: asString(
-        json['author_name'],
-        fallback: '未知 UP 主',
-      ),
+      author: asString(json['author_name'], fallback: '未知 UP 主'),
       coverUrl: normalizeBilibiliUrl(
         asString(json['cover'] ?? firstVideo['pic']),
       ),
@@ -181,7 +230,9 @@ class SpaceVideoPage {
     if (rawVlist is List) {
       for (final item in rawVlist) {
         if (item is Map) {
-          items.add(VideoSummary.fromSearchJson(Map<String, dynamic>.from(item)));
+          items.add(
+            VideoSummary.fromSearchJson(Map<String, dynamic>.from(item)),
+          );
         }
       }
     }

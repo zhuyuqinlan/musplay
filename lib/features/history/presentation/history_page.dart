@@ -101,10 +101,9 @@ class _RecentHistoryView extends ConsumerWidget {
           children: [
             FilledButton.tonalIcon(
               onPressed: () async {
-                final result = await actions.playStoredTracks([
+                await actions.playStoredTracks([
                   for (final item in recent) item.track,
                 ]);
-                if (context.mounted) showActionResult(context, result);
               },
               icon: const Icon(Icons.play_arrow_rounded, size: 18),
               label: const Text('播放全部'),
@@ -130,16 +129,14 @@ class _RecentHistoryView extends ConsumerWidget {
                     '${track.author.isEmpty ? '未知 UP 主' : track.author} · ${track.qualityLabel}'
                     '${track.isLocal ? ' · 本地' : ''} · ${_formatPlayedAt(item.playedAtMs)}',
                 onTap: () async {
-                  final result = await actions.playStoredTrack(track);
-                  if (context.mounted) showActionResult(context, result);
+                  await actions.playStoredTrack(track);
                 },
                 trailing: PopupMenuButton<String>(
                   tooltip: '更多操作',
                   icon: const Icon(Icons.more_vert_rounded),
                   onSelected: (value) async {
                     if (value != 'queue') return;
-                    final result = await actions.enqueueStoredTrack(track);
-                    if (context.mounted) showActionResult(context, result);
+                    await actions.enqueueStoredTrack(track);
                   },
                   itemBuilder: (context) => const [
                     PopupMenuItem(value: 'queue', child: Text('加入队列')),
@@ -173,11 +170,6 @@ class _RecentHistoryView extends ConsumerWidget {
     );
     if (confirmed != true) return;
     await ref.read(localLibraryControllerProvider.notifier).clearRecent();
-    if (context.mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('已清空最近播放')));
-    }
   }
 }
 
@@ -264,19 +256,14 @@ class _HistoryTile extends ConsumerWidget {
         tooltip: '更多操作',
         icon: const Icon(Icons.more_vert_rounded),
         onSelected: (value) async {
-          ActionResult result;
           switch (value) {
             case 'play':
-              result = await actions.playEntry(bvid: item.bvid, aid: item.aid);
+              await actions.playEntry(bvid: item.bvid, aid: item.aid);
             case 'queue':
-              result = await actions.enqueueEntry(
-                bvid: item.bvid,
-                aid: item.aid,
-              );
+              await actions.enqueueEntry(bvid: item.bvid, aid: item.aid);
             default:
               return;
           }
-          if (context.mounted) showActionResult(context, result);
         },
         itemBuilder: (context) => const [
           PopupMenuItem(value: 'play', child: Text('立即播放')),

@@ -7,13 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/core/network/bilibili_api_client.dart';
 import 'package:musplay/core/network/network_providers.dart';
+import 'package:musplay/core/storage/app_paths.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/data/models/audio_stream.dart';
-import 'package:musplay/data/models/download_task.dart';
-import 'package:musplay/features/download/application/download_controller.dart';
+import 'package:musplay/data/models/cache_task.dart';
+import 'package:musplay/features/cache/application/cache_controller.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
-import 'package:musplay/features/playlist/application/local_library_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _imgUrl =
@@ -86,9 +86,52 @@ class _FakeAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+PlaybackItem _item() => const PlaybackItem(
+  id: 'BV1xx411c7mD:1001',
+  title: '测试音频',
+  author: 'UP 主',
+  coverUrl: '',
+  bvid: 'BV1xx411c7mD',
+  aid: 170001,
+  cid: 1001,
+  duration: Duration(seconds: 242),
+  favoriteFolderId: 100,
+);
+
+AudioStream _stream(String baseUrl) => AudioStream(
+  id: 30280,
+  qualityLabel: '192K',
+  codecs: 'mp4a.40.2',
+  mimeType: 'audio/mp4',
+  bandwidth: 192000,
+  baseUrl: baseUrl,
+  backupUrls: const [],
+  source: AudioSource.dash,
+  headers: const {'Referer': 'https://www.bilibili.com/', 'User-Agent': 'test'},
+);
+
+Future<CacheTask> _waitCompleted(
+  ProviderContainer container,
+  String taskId,
+) async {
+  for (var i = 0; i < 200; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final tasks = container.read(cacheControllerProvider);
+    final task = tasks.where((t) => t.id == taskId).firstOrNull;
+    if (task == null) continue;
+    if (task.status == CacheStatus.completed) return task;
+    if (task.status == CacheStatus.failed) {
+      fail('缓存失败：${task.errorMessage}');
+    }
+  }
+  fail('等待缓存完成超时');
+}
+
 void main() {
-  test('创建下载任务、写入文件并登记本地音乐', () async {
-    final tempDirectory = await Directory.systemTemp.createTemp('musplay-dl-');
+  test('缓存收藏音频、写入文件并支持删除与清理全部', () async {
+    final tempDirectory = await Directory.systemTemp.createTemp(
+      'musplay-cache-',
+    );
     addTearDown(() async {
       if (tempDirectory.existsSync()) {
         await tempDirectory.delete(recursive: true);
@@ -98,81 +141,57 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     final payload = utf8.encode('fake-audio-bytes');
-    final adapter = _FakeAdapter(payload);
-
     final container = ProviderContainer(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
         secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
-        dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
-        downloadsDirectoryProvider.overrideWith(
-          (ref) async => tempDirectory,
+        dioProvider.overrideWithValue(
+          createBilibiliDio(adapter: _FakeAdapter(payload)),
+        ),
+        appStoragePathsProvider.overrideWithValue(
+          AppStoragePaths(tempDirectory),
         ),
       ],
     );
     addTearDown(container.dispose);
 
-    final item = PlaybackItem(
-      id: 'BV1xx411c7mD:1001',
-      title: '测试音频',
-      author: 'UP 主',
-      coverUrl: '',
-      bvid: 'BV1xx411c7mD',
-      aid: 170001,
-      cid: 1001,
-      duration: const Duration(seconds: 242),
-    );
-    final stream = AudioStream(
-      id: 30280,
-      qualityLabel: '192K',
-      codecs: 'mp4a.40.2',
-      mimeType: 'audio/mp4',
-      bandwidth: 192000,
-      baseUrl: 'https://cdn.example/audio.m4s',
-      backupUrls: const [],
-      source: AudioSource.dash,
-      headers: const {
-        'Referer': 'https://www.bilibili.com/',
-        'User-Agent': 'test',
-      },
-    );
+    final item = _item();
+    final stream = _stream('https://cdn.example/audio.m4s');
+    final controller = container.read(cacheControllerProvider.notifier);
+    expect(await controller.enqueue(item, stream), isTrue);
 
-    final controller = container.read(downloadControllerProvider.notifier);
-    final added = await controller.enqueue(item, stream);
-    expect(added, isTrue);
-
-    DownloadTask? completed;
-    for (var i = 0; i < 200; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      final tasks = container.read(downloadControllerProvider);
-      if (tasks.isNotEmpty && tasks.first.status == DownloadStatus.completed) {
-        completed = tasks.first;
-        break;
-      }
-      if (tasks.isNotEmpty && tasks.first.status == DownloadStatus.failed) {
-        fail('下载失败：${tasks.first.errorMessage}');
-      }
-    }
-    expect(completed, isNotNull);
-    expect(completed!.localPath, isNotNull);
+    final tasks = container.read(cacheControllerProvider);
+    expect(tasks, hasLength(1));
+    final completed = await _waitCompleted(container, tasks.single.id);
+    expect(completed.localPath, isNotNull);
     final file = File(completed.localPath!);
     expect(file.existsSync(), isTrue);
+    expect(file.path, contains('favorites${Platform.pathSeparator}100'));
+    expect(file.uri.pathSegments.last, startsWith('audio_'));
     expect(await file.readAsBytes(), payload);
     expect(completed.receivedBytes, payload.length);
+    expect(completed.totalBytes, payload.length);
 
-    // 相同曲目和音质不会重复创建任务。
+    // 相同曲目与音质不会重复创建缓存任务。
     expect(await controller.enqueue(item, stream), isFalse);
 
-    final library = container.read(localLibraryControllerProvider);
-    expect(library.localTracks, hasLength(1));
-    expect(library.localTracks.single.localPath, completed.localPath);
+    final cached = controller.cachedTrackFor(bvid: 'BV1xx411c7mD', aid: 170001);
+    expect(cached, isNotNull);
+    expect(cached!.localPath, completed.localPath);
 
     await controller.deleteTask(completed.id);
-    expect(container.read(downloadControllerProvider), isEmpty);
+    expect(container.read(cacheControllerProvider), isEmpty);
     expect(file.existsSync(), isFalse);
-    expect(
-      container.read(localLibraryControllerProvider).localTracks,
-      isEmpty,
+    expect(controller.cachedTrackFor(bvid: 'BV1xx411c7mD'), isNull);
+
+    // 再次缓存后清理全部缓存，记录与文件一并删除。
+    expect(await controller.enqueue(item, stream), isTrue);
+    final again = await _waitCompleted(
+      container,
+      container.read(cacheControllerProvider).single.id,
     );
+    await controller.clearAll();
+    expect(container.read(cacheControllerProvider), isEmpty);
+    expect(File(again.localPath!).existsSync(), isFalse);
   });
 }

@@ -9,9 +9,8 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../features/player/application/playback_coordinator.dart';
 import '../../features/player/domain/player_state.dart';
-import 'desktop_notifier.dart';
 
-/// 桌面平台集成：窗口尺寸记忆、系统托盘、关闭到托盘、桌面通知与 Mini Player。
+/// 桌面平台集成：窗口尺寸记忆、系统托盘、关闭到托盘与 Mini Player。
 ///
 /// 仅在 Linux / Windows 的 `main()` 中初始化；测试与移动端不会触发平台插件。
 class DesktopIntegration {
@@ -36,7 +35,7 @@ class DesktopIntegration {
   Rect? _miniRestoreBounds;
   StreamSubscription<PlayerState>? _playerSubscription;
   Timer? _saveBoundsTimer;
-  String? _lastNotifiedItemId;
+  String? _lastTooltipItemId;
 
   Future<void> initialize({
     required SharedPreferences preferences,
@@ -179,20 +178,11 @@ class DesktopIntegration {
 
   void _onPlayerState(PlayerState state) {
     final item = state.currentItem;
-    if (item == null || item.id == _lastNotifiedItemId) return;
-    _lastNotifiedItemId = item.id;
+    if (item == null || item.id == _lastTooltipItemId) return;
+    _lastTooltipItemId = item.id;
     try {
       _trayIcon?.setTooltip('Musplay · ${item.title}');
     } catch (_) {}
-    if (_preferences?.getBool('settings.desktop_notifications') ?? true) {
-      final author = item.author.isEmpty ? '未知 UP 主' : item.author;
-      unawaited(
-        DesktopNotifier.show(
-          title: '正在播放 · ${item.title}',
-          body: '$author · ${item.qualityLabel}',
-        ),
-      );
-    }
   }
 
   void showWindow() {
