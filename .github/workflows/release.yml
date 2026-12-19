@@ -189,8 +189,8 @@ jobs:
               -e "s|\${VERSION}|${VERSION}|g" \
               -e "s|\${ARCH}|${ARCH}|g" \
               packaging/linux/nfpm.yaml > "$RUNNER_TEMP/nfpm.yaml"
-          nfpm package --config "$RUNNER_TEMP/nfpm.yaml" --packager deb --target "dist/musplay_${VERSION}_${ARCH}.deb"
-          nfpm package --config "$RUNNER_TEMP/nfpm.yaml" --packager rpm --target "dist/musplay-${VERSION}-1.${ARCH}.rpm"
+          nfpm package --config "$RUNNER_TEMP/nfpm.yaml" --packager deb --target "dist/musplay-${VERSION}-linux-${ARCH}.deb"
+          nfpm package --config "$RUNNER_TEMP/nfpm.yaml" --packager rpm --target "dist/musplay-${VERSION}-linux-${ARCH}.rpm"
           ls -lh dist
 
       - name: Sign DEB and RPM packages

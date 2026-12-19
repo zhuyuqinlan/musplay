@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -153,7 +153,12 @@ void main() {
     expect(suggestRequest.uri.host, 's.search.bilibili.com');
     expect(suggestRequest.queryParameters['term'], '周杰伦');
 
-    await tester.tap(find.text('周杰伦歌曲全集'));
+    // 模拟真实点击：按下后经过一帧再抬起，验证面板不会因失焦提前消失。
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('周杰伦歌曲全集')),
+    );
+    await tester.pump();
+    await gesture.up();
     await tester.pumpAndSettle();
 
     expect(find.text('周杰伦歌曲全集 合集'), findsOneWidget);
@@ -163,5 +168,92 @@ void main() {
       (request) => request.uri.path == '/x/web-interface/wbi/search/type',
     );
     expect(searchRequest.queryParameters['keyword'], '周杰伦歌曲全集');
+  });
+
+  testWidgets('候选词面板支持 Tab 切换并按回车搜索当前候选词', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/main/suggest') {
+        return _json({
+          'code': 0,
+          'result': {
+            'tag': [
+              {'value': '周杰伦歌曲全集', 'term': '周杰伦歌曲全集'},
+              {'value': '周杰伦演唱会', 'term': '周杰伦演唱会'},
+            ],
+          },
+        });
+      }
+      if (path == '/x/frontend/finger/spi') {
+        return _json({
+          'code': 0,
+          'data': {'b_3': 'buvid3-test', 'b_4': 'buvid4-test'},
+        });
+      }
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': -101,
+          'message': '账号未登录',
+          'data': {
+            'isLogin': false,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/web-interface/wbi/search/type') {
+        final keyword = options.queryParameters['keyword'] as String? ?? '';
+        return _json({
+          'code': 0,
+          'data': {
+            'page': 1,
+            'pagesize': 20,
+            'numResults': 1,
+            'numPages': 1,
+            'result': [
+              {
+                'bvid': 'BV1xx411c7mD',
+                'aid': 170001,
+                'title': '$keyword 合集',
+                'author': '音乐 UP 主',
+                'mid': 99,
+                'pic': '',
+                'duration': '4:02',
+              },
+            ],
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    await tester.pumpWidget(await _buildApp(adapter));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), '周杰伦');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(find.text('周杰伦歌曲全集'), findsOneWidget);
+    expect(find.text('周杰伦演唱会'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('周杰伦演唱会'), findsOneWidget);
+    expect(find.textContaining('共 1 条结果'), findsOneWidget);
+    final searchRequest = adapter.requests.lastWhere(
+      (request) => request.uri.path == '/x/web-interface/wbi/search/type',
+    );
+    expect(searchRequest.queryParameters['keyword'], '周杰伦演唱会');
   });
 }

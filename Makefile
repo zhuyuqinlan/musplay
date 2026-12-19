@@ -67,7 +67,7 @@ linux-deb: build-linux ## 打包当前架构 DEB（需要 nfpm）
 	     -e "s|\$${VERSION}|$(VERSION)|g" \
 	     -e "s|\$${ARCH}|$(ARCH)|g" \
 	     packaging/linux/nfpm.yaml > build/nfpm.yaml
-	nfpm package --config build/nfpm.yaml --packager deb --target dist/musplay_$(VERSION)_$(ARCH).deb
+	nfpm package --config build/nfpm.yaml --packager deb --target dist/musplay-$(VERSION)-linux-$(ARCH).deb
 
 linux-rpm: build-linux ## 打包当前架构 RPM（需要 nfpm）
 	@mkdir -p dist
@@ -75,7 +75,7 @@ linux-rpm: build-linux ## 打包当前架构 RPM（需要 nfpm）
 	     -e "s|\$${VERSION}|$(VERSION)|g" \
 	     -e "s|\$${ARCH}|$(ARCH)|g" \
 	     packaging/linux/nfpm.yaml > build/nfpm.yaml
-	nfpm package --config build/nfpm.yaml --packager rpm --target dist/musplay-$(VERSION)-1.$(ARCH).rpm
+	nfpm package --config build/nfpm.yaml --packager rpm --target dist/musplay-$(VERSION)-linux-$(ARCH).rpm
 
 linux-appimage: build-linux ## 打包当前架构 AppImage
 	@mkdir -p dist

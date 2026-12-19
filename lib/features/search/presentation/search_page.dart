@@ -147,6 +147,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       });
       return KeyEventResult.handled;
     }
+    if (event.logicalKey == LogicalKeyboardKey.tab) {
+      final step = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
+      setState(() {
+        if (_activeIndex < 0) {
+          _activeIndex = step > 0 ? 0 : suggestions.length - 1;
+        } else {
+          _activeIndex =
+              (_activeIndex + step + suggestions.length) %
+              suggestions.length;
+        }
+      });
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       FocusScope.of(context).unfocus();
       return KeyEventResult.handled;
@@ -244,11 +257,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 760),
-                        child: _SuggestionPanel(
-                          suggestions: suggestions,
-                          activeIndex: activeIndex,
-                          maxHeight: panelMaxHeight,
-                          onSelect: _selectSuggestion,
+                        child: TextFieldTapRegion(
+                          child: _SuggestionPanel(
+                            suggestions: suggestions,
+                            activeIndex: activeIndex,
+                            maxHeight: panelMaxHeight,
+                            onSelect: _selectSuggestion,
+                          ),
                         ),
                       ),
                     ),
