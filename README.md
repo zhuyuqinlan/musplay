@@ -47,7 +47,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [audio_session](https://pub.dev/packages/audio_session)（音频会话与中断处理）
 - [path_provider](https://pub.dev/packages/path_provider)（统一应用数据目录：收藏夹 JSON、缩略图与离线音频文件）
 - [window_manager](https://pub.dev/packages/window_manager) + [tray_manager](https://pub.dev/packages/tray_manager)（桌面窗口管理与系统托盘）
-- [hotkey_manager](https://pub.dev/packages/hotkey_manager) + nativeapi（桌面全局快捷键：Windows `RegisterHotKey`、Linux X11 `XGrabKey` / Wayland `GlobalShortcuts` Portal）
+- [nativeapi](https://pub.dev/packages/nativeapi) + [uni_platform](https://pub.dev/packages/uni_platform)（桌面全局快捷键：Windows `RegisterHotKey`、Linux X11 `XGrabKey` / Wayland `GlobalShortcuts` Portal）
 
 依赖许可证审计记录见 [docs/licenses.md](docs/licenses.md)。
 

@@ -154,7 +154,7 @@ packages:
     source: hosted
     version: "1.1.8"
   dbus:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: dbus
       sha256: a48d5da28e89bd02196e80d81ed8d7954923d00a0f4a68cc20b575038f023383
@@ -333,22 +333,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "2.2.0"
-  hotkey_manager:
-    dependency: "direct main"
-    description:
-      name: hotkey_manager
-      sha256: "62346261fedd55c105490b8873d2d0721aed1e12c31ecf77d3d1b33ddf8c2d78"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
-    version: "0.4.1"
-  hotkey_manager_platform_interface:
-    dependency: transitive
-    description:
-      name: hotkey_manager_platform_interface
-      sha256: "98ffca25b8cc9081552902747b2942e3bc37855389a4218c9d50ca316b653b13"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
-    version: "0.2.0"
   http:
     dependency: transitive
     description:
@@ -413,14 +397,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "0.7.2"
-  json_annotation:
-    dependency: transitive
-    description:
-      name: json_annotation
-      sha256: "2a743920d81b7910627f68ee2c9ac1fc0bfee32b9fc3403587d7c6791ca12f80"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
-    version: "4.12.0"
   just_audio:
     dependency: "direct main"
     description:
@@ -574,7 +550,7 @@ packages:
     source: hosted
     version: "0.19.7"
   nativeapi:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: nativeapi
       sha256: "0b27c3f31b3e41ba4e2d5484df5e7c5fc53f5e4836698d2643a3e41edd851b04"
@@ -939,7 +915,7 @@ packages:
     source: hosted
     version: "1.4.0"
   uni_platform:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: uni_platform
       sha256: e02213a7ee5352212412ca026afd41d269eb00d982faa552f419ffc2debfad84

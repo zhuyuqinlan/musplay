@@ -243,3 +243,11 @@
 - 新增 `widgets/comment_message_text.dart`：`CommentMessageText` 将 B 站自定义表情渲染为行内 20px 图片（带加载占位、失败回退 `[表情名]` 与无障碍标签），正文使用 Emoji 字体回退列表（Noto Color Emoji / Segoe UI Emoji / Apple Color Emoji）。
 - 评论面板按 B 站样式重做：标题「评论」+「共 N 条」+「仅浏览」胶囊；40px 圆形头像、主色昵称、相对时间、右侧点赞 / 回复数；楼中楼预览使用 `surfaceContainerHigh` 圆角卡片与 22px 小头像；评论间缩进分割线；底部 `TextButton.icon` 加载更多 / 重试。
 - 验证：`flutter analyze` 无问题；`flutter test` 全部通过（新增表情解析 / 正文切分 / 表情图片渲染测试）。
+
+### 修复 KDE 全局快捷键条目与托盘恢复黑屏（2026-12-19）
+
+- 全局快捷键注册改为直接使用 `nativeapi`（移除 `hotkey_manager`，新增直接依赖 `nativeapi ^0.6.3`、`uni_platform ^0.1.3`、`dbus ^0.7.15`）：以动作 ID（`musplay.global_hotkey.<action>`）作为 Portal 稳定注册键、中文动作名称（播放 / 暂停、上一首、下一首）作为描述。原 `hotkey_manager` 用组合键充当注册键并把描述硬编码为 `Hotkey ⌃+⌥+←`，导致 KDE 系统快捷键设置显示临时名称，且每次更换组合键都会累积一条失效条目；现在修改组合键复用同一动作并刷新绑定，新组合键失败时回滚旧组合键。
+- 启动时在所有已保存快捷键重新注册完成后，调用 KDE `org.kde.kglobalaccel.Component.cleanUp` 清理不再激活的历史动作（包括旧版本遗留的 `hotkey_manager:*` 条目），保留当前生效动作。
+- Linux runner 增加 GTK 顶层窗口 `map-event` 处理：窗口从托盘隐藏后重新显示时，强制 Flutter 视图叶子控件重新分配尺寸，使 `FlViewRendererSubsurface` 在新 `wl_surface` 上重建子表面，修复 Flutter 3.50 Wayland 下隐藏 / 重新显示后画面全黑、必须手动调整窗口大小才恢复的问题（参考 flutter/flutter#197519）。
+- 新增 `test/platform/desktop/global_hotkey_registrar_test.dart` 覆盖稳定注册键、动作描述、原生键码加速器与错误映射。
+- 验证：`flutter analyze` 无问题；`flutter test` 全部通过（122 个测试）；`flutter build linux --debug` 成功。

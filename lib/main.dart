@@ -19,6 +19,7 @@ import 'features/player/application/player_providers.dart';
 import 'features/player/infrastructure/audio_service_handler.dart';
 import 'features/settings/application/global_hotkeys_controller.dart';
 import 'platform/desktop/desktop_integration.dart';
+import 'platform/desktop/global_hotkey_registrar.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -94,9 +95,14 @@ Future<void> main() async {
   );
 
   if (Platform.isLinux || Platform.isWindows) {
-    unawaited(
-      container.read(globalHotkeysControllerProvider.notifier).initialize(),
-    );
+    unawaited(() async {
+      await container
+          .read(globalHotkeysControllerProvider.notifier)
+          .initialize();
+      if (Platform.isLinux) {
+        await cleanUpStaleKdeGlobalShortcuts();
+      }
+    }());
     unawaited(
       DesktopIntegration.instance.initialize(
         preferences: preferences,

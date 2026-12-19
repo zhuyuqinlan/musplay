@@ -38,7 +38,7 @@ class GlobalHotkeysState {
 
 /// 全局快捷键注册器；测试中覆盖为假实现。
 final globalHotkeyRegistrarProvider = Provider<GlobalHotkeyRegistrar>(
-  (ref) => HotkeyManagerRegistrar(),
+  (ref) => NativeHotkeyRegistrar(),
 );
 
 /// 管理三个桌面全局快捷键的配置、持久化与注册。

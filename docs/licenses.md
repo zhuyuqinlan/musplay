@@ -30,16 +30,17 @@
 | `path_provider` | 2.1.7 | BSD-3-Clause（Copyright 2013 The Flutter Authors） | 是 |
 | `window_manager` | 0.7.2 | MIT（Copyright 2021 LeanFlutter） | 是 |
 | `tray_manager` | 0.9.2 | MIT（Copyright 2021 LeanFlutter） | 是 |
-| `hotkey_manager` | 0.4.1 | MIT（Copyright 2022-present LiJianying） | 是 |
-| `nativeapi` / `nativeapi_flutter` | 0.6.3 | MIT | 是 |
+| `nativeapi` | 0.6.3 | MIT（Copyright 2025 LiJianying） | 是 |
+| `uni_platform` | 0.1.3 | MIT（Copyright 2024 LiJianying） | 是 |
+| `dbus` | 0.7.15 | MPL-2.0（弱 copyleft，仅约束库自身源文件；原已由 `audio_service_mpris` 传递依赖） | 是 |
 | `flutter_lints`（dev） | 6.0.0 | BSD-3-Clause | 是 |
 | `flutter` / `flutter_test`（SDK） | 3.50.3 | BSD-3-Clause | 是 |
 
 ## 传递依赖
 
-全部为宽松许可证，未发现 GPL / AGPL / 非商业限制类许可证：
+除直接依赖中的 MPL-2.0 `dbus`（弱 copyleft，仅约束库自身源文件）外，其余全部为宽松许可证，未发现 GPL / AGPL / 非商业限制类许可证：
 
-- **MIT**：`riverpod`、`state_notifier`、`uuid`、`lints`、`hotkey_manager_platform_interface`（0.2.0）、`uni_platform`（0.1.3）等。
+- **MIT**：`riverpod`、`state_notifier`、`uuid`、`lints`、`nativeapi_flutter`（0.6.3）等。
 - **BSD-3-Clause**：`async`、`boolean_selector`、`characters`、`collection`、`crypto`、`cupertino_ui`、`dio_web_adapter`、`fixnum`、`http_parser`、`leak_tracker*`、`listen`、`logging`、`matcher`、`meta`、`mime`、`path`、`source_span`、`stack_trace`、`stream_channel`、`string_scanner`、`term_glyph`、`test_api`、`typed_data`、`vector_math`、`vm_service`、`web`、`shared_preferences_*`、`flutter_secure_storage_*`、`path_provider*`、`xdg_directories`、`yaml`、`plugin_platform_interface`、`jni`、`jni_flutter`、`jni_util`、`win32`、`qr`、`json_annotation`（4.12.0）等。
 - **Apache-2.0**：`clock`、`fake_async`、`material_color_utilities`、`rxdart`。
 - **新增传递依赖**：`audio_service_platform_interface`、`just_audio_platform_interface`、`just_audio_web`、`audio_service_web`、`media_kit` 的 Dart 依赖（`http`、`image`、`uri_parser`、`safe_local_storage`、`universal_platform`、`synchronized` 等）均为 MIT / BSD-3-Clause / Apache-2.0 等宽松许可证。
@@ -64,6 +65,6 @@
 - **libmpv（Windows，已随应用分发）**：与 Linux 使用同一 `libmpv-r29`（LGPL-3.0-or-later，mpv 0.42.0 / FFmpeg 9.0.3），由 `windows/libmpv.cmake` 按架构下载并校验 SHA-256，替换 `media_kit_libs_windows_audio` 自带的旧版 x64 库；LGPL 文本与源码信息随应用资源 `third_party/libmpv/` 分发。
 - `audio_service_mpris`（Linux MPRIS）与 `audio_service_win`（Windows SMTC）为社区维护的 `audio_service` 平台实现，均为 MIT 许可证；Windows 构建与 SMTC 行为需在 Windows 主机实测。
 - `window_manager`（MIT）与 `tray_manager`（MIT）基于 `nativeapi`（MIT）/ `nativeapi_flutter`（MIT）绑定系统窗口与托盘；Linux 构建需要 GTK 3、X11、Xi 开发包，桌面端用于窗口尺寸记忆与系统托盘。
-- `hotkey_manager`（MIT）基于 `nativeapi`（MIT）：Windows 使用 `RegisterHotKey`，Linux X11 使用 `XGrabKey`，Linux Wayland 使用标准的 `org.freedesktop.portal.GlobalShortcuts` 桌面门户（不依赖 X11 专用方案）；KDE Plasma 5.27+ / GNOME 48+ / Hyprland 等提供该 Portal 的环境可用，缺少 Portal 的 Wayland 合成器会返回明确的不支持提示（可改用 X11 会话或桌面自带快捷键配置）。未沙箱应用的 app_id 为 `com.zhuyuqinlan.musplay`，DEB / RPM 额外安装隐藏的 `/usr/share/applications/com.zhuyuqinlan.musplay.desktop`（`NoDisplay=true`）用于门户身份识别，AppImage 内桌面入口使用同名反向域文件名；`.desktop` 的 `Exec=musplay` 指向安装后的可执行文件。
+- 全局快捷键直接使用 `nativeapi`（MIT）与 `uni_platform`（MIT，键码转换）：Windows 使用 `RegisterHotKey`，Linux X11 使用 `XGrabKey`，Linux Wayland 使用标准的 `org.freedesktop.portal.GlobalShortcuts` 桌面门户（不依赖 X11 专用方案）；KDE Plasma 5.27+ / GNOME 48+ / Hyprland 等提供该 Portal 的环境可用，缺少 Portal 的 Wayland 合成器会返回明确的不支持提示（可改用 X11 会话或桌面自带快捷键配置）。注册时以动作 ID 作为稳定注册键、以中文动作名称作为描述，避免 KDE 系统快捷键设置中出现 `Hotkey Ctrl+Alt+…` 等临时条目。未沙箱应用的 app_id 为 `com.zhuyuqinlan.musplay`，DEB / RPM 额外安装隐藏的 `/usr/share/applications/com.zhuyuqinlan.musplay.desktop`（`NoDisplay=true`）用于门户身份识别，AppImage 内桌面入口使用同名反向域文件名；`.desktop` 的 `Exec=musplay` 指向安装后的可执行文件。
 - `path_provider`（BSD-3-Clause）用于应用数据与离线音频缓存目录。
 - 不引入任何 PolyForm Noncommercial License 或其他非商业许可证下的代码（包括参考项目 Biu 的代码）。

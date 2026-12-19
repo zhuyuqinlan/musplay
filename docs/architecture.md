@@ -215,7 +215,7 @@ features/<feature>/
 - 快捷键：`app.dart` 使用 `CallbackShortcuts`（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首）。
 - 全局桌面快捷键（Linux / Windows）：
   - `platform/desktop/global_hotkey.dart`：`GlobalHotkeyAction`（播放 / 暂停、上一首、下一首）、`GlobalHotkeyChord`（物理键 + Ctrl/Alt/Shift/Super，校验、可读名称与 JSON 序列化）。
-  - `platform/desktop/global_hotkey_registrar.dart`：`GlobalHotkeyRegistrar` 抽象与 `HotkeyManagerRegistrar`（`hotkey_manager` / `nativeapi`：Windows `RegisterHotKey`、Linux X11 `XGrabKey`、Linux Wayland `org.freedesktop.portal.GlobalShortcuts`）；同动作注册 / 注销串行执行，中文错误映射（取消、冲突、不支持、应用身份缺失等）。
+  - `platform/desktop/global_hotkey_registrar.dart`：`GlobalHotkeyRegistrar` 抽象与 `NativeHotkeyRegistrar`（直接使用 `nativeapi`：Windows `RegisterHotKey`、Linux X11 `XGrabKey`、Linux Wayland `org.freedesktop.portal.GlobalShortcuts`）；以动作 ID 作为稳定注册键、中文动作名作为 Portal 描述，修改组合键会更新同一个桌面动作而不是累积失效条目；同动作注册 / 注销串行执行，新组合键失败时回滚旧组合键，中文错误映射（取消、冲突、不支持、应用身份缺失等）。
   - `features/settings/application/global_hotkeys_controller.dart`：`GlobalHotkeysController`（Riverpod `Notifier`）管理三项绑定、运行时状态（未设置 / 未注册 / 注册中 / 已生效 / 失败）、重复组合键校验、更改失败保留原快捷键、SharedPreferences `settings.global_hotkeys` JSON 持久化；`main()` 在桌面端启动时调用 `initialize()` 注册已保存配置（初始为空，不触发任何桌面弹窗）。设置项/启动注册惰性读取 `globalHotkeyRegistrarProvider`，测试覆盖为假注册器。
   - 设置页「桌面」分组新增「全局快捷键」卡片与录制弹窗（`features/settings/presentation/global_hotkey_section.dart`）：每项可选「设置 / 更改」与清除，弹窗内录键（Esc 取消、普通无修饰键拒绝、F1–F24 / 媒体键可单独使用），注册中显示等待桌面确认，失败停留在弹窗显示原因。
   - Linux：DEB / RPM 安装隐藏的 `/usr/share/applications/com.zhuyuqinlan.musplay.desktop`（`NoDisplay=true`）使 GTK application id `com.zhuyuqinlan.musplay` 可被 `org.freedesktop.host.portal.Registry` 识别；AppImage 根目录桌面入口使用 `com.zhuyuqinlan.musplay.desktop` 文件名。Wayland 最终按键由桌面环境管理（首次设置可能弹出桌面确认窗口，之后可在系统快捷键设置中调整），`Sway / Niri` 等缺少 GlobalShortcuts Portal 的合成器返回明确提示。

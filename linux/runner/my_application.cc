@@ -11,6 +11,28 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// Flutter 3.50 Wayland 子表面渲染器在窗口隐藏后重新显示时，会在 GTK 创建新
+// wl_surface 之前收到 map 回调，导致子表面仍挂在旧 surface 上，窗口保持黑色，
+// 直到发生一次尺寸变化。顶层窗口完成映射后强制叶子控件重新分配尺寸，让渲染器
+// 执行 size-allocate 重建子表面。
+// 参考：https://github.com/flutter/flutter/issues/197519
+static void queue_resize_leaves(GtkWidget* widget, gpointer data) {
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_leaves, data);
+  } else {
+    gtk_widget_queue_resize(widget);
+  }
+}
+
+static gboolean window_map_event_cb(GtkWidget* window,
+                                    GdkEvent* event,
+                                    gpointer view) {
+  if (view != nullptr) {
+    queue_resize_leaves(GTK_WIDGET(view), nullptr);
+  }
+  return FALSE;
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -68,6 +90,7 @@ static void my_application_activate(GApplication* application) {
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  g_signal_connect(window, "map-event", G_CALLBACK(window_map_event_cb), view);
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
