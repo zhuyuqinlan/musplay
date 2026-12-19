@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Musplay
+Comment=跨平台 Bilibili 音频播放器
+Exec=musplay %U
+Icon=musplay
+Terminal=false
+NoDisplay=true
+StartupWMClass=musplay

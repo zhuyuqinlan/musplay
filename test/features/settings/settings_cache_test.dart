@@ -147,6 +147,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('已缓存 1 首音频'), findsOneWidget);
+    expect(find.text('全局快捷键'), findsOneWidget);
     final clearButton = find.widgetWithText(OutlinedButton, '清理所有缓存');
     await tester.ensureVisible(clearButton);
     await tester.pumpAndSettle();

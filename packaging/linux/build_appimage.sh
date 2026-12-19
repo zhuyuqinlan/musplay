@@ -46,7 +46,9 @@ cp -a "$BUNDLE_DIR"/. "$APPDIR/usr/bin/"
 chmod +x "$APPDIR/usr/bin/musplay"
 cp packaging/linux/AppRun "$APPDIR/AppRun"
 chmod +x "$APPDIR/AppRun"
-cp packaging/linux/musplay.desktop "$APPDIR/musplay.desktop"
+# GNOME / xdg-desktop-portal 的 GlobalShortcuts 要求未沙箱应用的 .desktop
+# 文件名与 GTK application id 一致，AppImage 内桌面入口使用反向域名文件名。
+cp packaging/linux/musplay.desktop "$APPDIR/com.zhuyuqinlan.musplay.desktop"
 cp assets/icons/app_icon_512.png "$APPDIR/musplay.png"
 cp assets/icons/app_icon_512.png "$APPDIR/.DirIcon"
 mkdir -p "$APPDIR/usr/share/icons/hicolor/512x512/apps"

@@ -29,6 +29,15 @@ contents:
       owner: root
       group: root
       mode: 0644
+  # GNOME / xdg-desktop-portal 1.21+ 要求未沙箱应用的 app_id 对应已安装的
+  # .desktop 文件（GApplication id 为 com.zhuyuqinlan.musplay）；
+  # NoDisplay 隐藏重复菜单项，仅用于桌面门户身份识别。
+  - src: packaging/linux/com.zhuyuqinlan.musplay.desktop
+    dst: /usr/share/applications/com.zhuyuqinlan.musplay.desktop
+    file_info:
+      owner: root
+      group: root
+      mode: 0644
   - src: assets/icons/app_icon_512.png
     dst: /usr/share/icons/hicolor/512x512/apps/musplay.png
     file_info:

@@ -17,6 +17,7 @@ import 'core/storage/preferences.dart';
 import 'core/utils/bundled_libmpv.dart';
 import 'features/player/application/player_providers.dart';
 import 'features/player/infrastructure/audio_service_handler.dart';
+import 'features/settings/application/global_hotkeys_controller.dart';
 import 'platform/desktop/desktop_integration.dart';
 
 Future<void> main() async {
@@ -93,6 +94,9 @@ Future<void> main() async {
   );
 
   if (Platform.isLinux || Platform.isWindows) {
+    unawaited(
+      container.read(globalHotkeysControllerProvider.notifier).initialize(),
+    );
     unawaited(
       DesktopIntegration.instance.initialize(
         preferences: preferences,

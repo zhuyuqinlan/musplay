@@ -30,6 +30,7 @@ class SettingsStore {
   static const String _closeToTrayKey = 'settings.close_to_tray';
   static const String _hiddenFavoriteFoldersKey =
       'settings.hidden_favorite_folders';
+  static const String _globalHotkeysKey = 'settings.global_hotkeys';
 
   /// 读取主题模式原始值，未设置时返回 null。
   String? readThemeMode() => _preferences.getString(_themeModeKey);
@@ -54,6 +55,16 @@ class SettingsStore {
   /// 写入在主页隐藏的 Bilibili 收藏夹 media_id 集合。
   Future<void> writeHiddenFavoriteFolderIds(Iterable<int> ids) => _preferences
       .setStringList(_hiddenFavoriteFoldersKey, [for (final id in ids) '$id']);
+
+  /// 读取桌面全局快捷键配置 JSON，未设置时返回 null。
+  String? readGlobalHotkeysJson() => _preferences.getString(_globalHotkeysKey);
+
+  /// 写入桌面全局快捷键配置 JSON。
+  Future<void> writeGlobalHotkeysJson(String value) =>
+      _preferences.setString(_globalHotkeysKey, value);
+
+  /// 清除桌面全局快捷键配置。
+  Future<void> clearGlobalHotkeys() => _preferences.remove(_globalHotkeysKey);
 }
 
 final settingsStoreProvider = Provider<SettingsStore>(

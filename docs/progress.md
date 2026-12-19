@@ -216,3 +216,15 @@
 - 播放曲目开始时（`onTrackStarted` → `CacheController.autoCachePlayed`）自动下载音频到所属收藏夹目录，播完前落盘，并将 `audio_file` / `audio_refs` 写回 JSON；手动缓存按钮继续保留。
 - 设置页「清理所有缓存」只清除 `audio_*` 离线音频与任务记录，保留 `favorites.json` 与缩略图；README 增加统一应用数据目录与文件夹说明。
 - 验证：`flutter analyze` 无问题；`flutter test` 全部通过（91 个测试）。
+
+### 桌面端全局快捷键（2026-12-19）
+
+- 新增依赖 `hotkey_manager ^0.4.1`（MIT，基于已存在的 `nativeapi` 0.6.3）：Windows `RegisterHotKey`；Linux X11 `XGrabKey`；Linux Wayland 通过 `org.freedesktop.portal.GlobalShortcuts`（KDE Plasma / GNOME 48+ / Hyprland 等支持，Portal 不可用时给出明确中文提示）。
+- 动作限定为播放 / 暂停、上一首、下一首三项，初始均未设置；设置页「桌面」分组新增「全局快捷键」卡片与录制弹窗，支持分别设置 / 更改 / 清除、记录物理键 + Ctrl/Alt/Shift/Super、拒绝无修饰键普通键与重复组合键、注册失败保留原绑定并展示原因；F1–F24 与媒体键可单独绑定。
+- 新增 `lib/platform/desktop/global_hotkey.dart`（动作与组合键模型）、`global_hotkey_registrar.dart`（注册与错误映射）、`lib/features/settings/application/global_hotkeys_controller.dart`（状态 / 持久化 / 启动注册）、`lib/features/settings/presentation/global_hotkey_section.dart`（设置卡片与录制弹窗）；`SettingsStore` 新增 `settings.global_hotkeys` JSON 读写；`main()` 在 Linux / Windows 启动时注册已保存配置。
+- Linux 打包：DEB / RPM 新增隐藏别名 `/usr/share/applications/com.zhuyuqinlan.musplay.desktop`（`NoDisplay=true`）以满足 xdg-desktop-portal 1.21+ 的应用身份校验；AppImage 内桌面入口使用同名反向域文件名。
+- Linux 兼容性：X11 会话覆盖所有桌面；Wayland 会话依赖桌面提供 GlobalShortcuts Portal。构建与真机验证：在 KDE Plasma Wayland（xdg-desktop-portal 1.22.2 / xdg-desktop-portal-kde 6.8.4）上，
+  - 未安装应用身份 desktop 文件时，实际返回 `Could not register app ID: App info not found for 'com.zhuyuqinlan.musplay'`，映射为中文身份缺失提示；
+  - 安装 `com.zhuyuqinlan.musplay.desktop` 后，注册请求进入 KDE 桌面确认对话框并在进程退出时自动清理（未自动点击系统对话框完成最终按键确认）；
+  - 显式 `GDK_BACKEND=x11` 下 X11 `XGrabKey` 注册与注销成功。
+- 验证：`flutter analyze` 无问题；`flutter test` 全部通过（103 个测试，新增全局快捷键模型 / 注册器错误映射、控制器持久化与启动注册、设置页录制 / 清除 / 非法按键 / 注册失败 / 重复组合键 widget 测试）；`flutter build linux --debug` 成功。未在本机验证：Windows `RegisterHotKey` 实际触发（需 Windows 主机）、KDE / GNOME 桌面确认对话框点击确认后的真实按键触发（需本机交互点击一次）。

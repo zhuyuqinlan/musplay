@@ -19,6 +19,7 @@ import '../../cache/application/cache_controller.dart';
 import '../../favorites/application/favorite_visibility_controller.dart';
 import '../../favorites/application/favorites_controller.dart';
 import '../application/theme_mode_controller.dart';
+import 'global_hotkey_section.dart';
 
 /// 设置页：主题模式切换与关于信息。
 class SettingsPage extends ConsumerWidget {
@@ -343,6 +344,8 @@ class SettingsPage extends ConsumerWidget {
                 },
               ),
             ),
+            const SizedBox(height: 12),
+            const GlobalHotkeySection(),
           ],
           const SizedBox(height: 28),
           Text(

@@ -24,7 +24,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - **音频播放**：Bilibili 音频流解析（DASH / 杜比 / Hi-Res 无损，按接口实际返回排序）、播放控制、进度拖动、音量、倍速、循环、随机、播放队列、后台播放、错误重试、断点恢复、系统媒体按键。
 - **收藏夹离线缓存**：播放收藏夹歌曲时自动把音频缓存到对应收藏夹文件夹（播完前落盘），也保留右侧缓存按钮支持进度、暂停 / 继续与失败重试；收藏夹列表、歌曲列表与缩略图引用保存在 `favorites.json`，缩略图和音频文件按收藏夹分目录存放，断网可查看列表与缩略图并直接播放已缓存音频；设置页提供「清理所有缓存」。
 - **最近播放**：本地记录最近播放曲目，可离线重播或加入队列。
-- **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）、Mini Player 小窗口、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
+- **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、应用内快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）、可在设置页配置的全局桌面快捷键（播放 / 暂停、上一首、下一首，初始均未设置；Linux X11 使用 X11 全局抓键、Wayland 使用 XDG GlobalShortcuts Portal，Windows 使用 `RegisterHotKey`）、Mini Player 小窗口、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
 - **Android**：后台播放前台服务、通知栏与锁屏媒体控制、耳机按键、音频焦点、通知权限请求、预测性返回适配。
 
 ## 技术栈
@@ -47,6 +47,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - [audio_session](https://pub.dev/packages/audio_session)（音频会话与中断处理）
 - [path_provider](https://pub.dev/packages/path_provider)（统一应用数据目录：收藏夹 JSON、缩略图与离线音频文件）
 - [window_manager](https://pub.dev/packages/window_manager) + [tray_manager](https://pub.dev/packages/tray_manager)（桌面窗口管理与系统托盘）
+- [hotkey_manager](https://pub.dev/packages/hotkey_manager) + nativeapi（桌面全局快捷键：Windows `RegisterHotKey`、Linux X11 `XGrabKey` / Wayland `GlobalShortcuts` Portal）
 
 依赖许可证审计记录见 [docs/licenses.md](docs/licenses.md)。
 
@@ -130,6 +131,8 @@ packaging/
 Linux 构建 `flutter_secure_storage` 需要系统开发包 `libsecret`（Fedora：`sudo dnf install libsecret-devel`，Debian/Ubuntu：`sudo apt install libsecret-1-dev`）；桌面托盘与窗口管理需要 GTK 3、X11、Xi 开发包（Debian/Ubuntu：`libgtk-3-dev libx11-dev libxi-dev`）。运行时需要可用的密钥环（KDE KWallet / GNOME Keyring）；密钥环不可用时应用会降级为内存 Cookie，不会崩溃。
 
 Linux 桌面端播放所需 libmpv 由 `linux/libmpv.cmake` 在构建时下载并随应用 `bundle/lib/libmpv.so.2` 分发（LGPL-3.0-or-later，SHA-256 校验，缓存于 `~/.cache/musplay/libmpv`，首次构建需联网），运行时不依赖系统安装的 mpv / libmpv，只需要常规桌面环境与系统音频服务（PipeWire / PulseAudio / ALSA）。Windows 由 `windows/libmpv.cmake` 下载 x86_64 / arm64 的 LGPL libmpv-r29 并随应用打包 `libmpv-2.dll`。系统媒体控制通过 MPRIS 2.0（D-Bus）与 WinRT SMTC 提供。
+
+Linux 全局快捷键：X11 会话使用 X11 全局抓键（所有 X11 桌面可用）；Wayland 会话通过 `org.freedesktop.portal.GlobalShortcuts` 注册（KDE Plasma 5.27+、GNOME 48+、Hyprland 等支持，首次绑定由桌面弹出确认并可在系统快捷键设置中修改；不提供该 Portal 的合成器会提示不支持，可改用 X11 会话或桌面自带配置）。非沙箱应用身份为 `com.zhuyuqinlan.musplay`，DEB / RPM 会安装隐藏别名 `com.zhuyuqinlan.musplay.desktop`（与 `musplay.desktop` 并存），AppImage 桌面入口使用同名反向域文件名，供 xdg-desktop-portal 1.21+ 校验应用身份。
 
 ```bash
 make pub-get          # flutter pub get
