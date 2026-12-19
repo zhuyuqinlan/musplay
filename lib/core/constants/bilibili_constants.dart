@@ -5,6 +5,9 @@ class BilibiliConstants {
   static const String apiBase = 'https://api.bilibili.com';
   static const String passportBase = 'https://passport.bilibili.com';
 
+  /// Bilibili 官网搜索候选词接口域名。
+  static const String suggestBase = 'https://s.search.bilibili.com';
+
   /// 使用常见浏览器 UA，避免触发风控；登录设备名也会显示为该 UA。
   static const String userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '

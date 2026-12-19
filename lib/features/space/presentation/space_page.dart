@@ -31,7 +31,7 @@ class SpacePage extends ConsumerWidget {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go('/home');
+              context.go('/search');
             }
           },
         ),

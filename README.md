@@ -12,7 +12,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 | 阶段 2 | Bilibili API：网络层、扫码登录、用户信息、搜索、视频信息、音频流 | 已完成 |
 | 阶段 3 | 播放器：统一播放接口、队列、进度控制、后台播放、系统媒体控制 | 已完成 |
 | 阶段 4 | 音乐管理：收藏夹、历史记录、收藏夹离线缓存 | 已完成 |
-| 阶段 5 | 平台适配：系统托盘、关闭到托盘、窗口记忆、快捷键、Mini Player、Android 后台播放 | 已完成 |
+| 阶段 5 | 平台适配：系统托盘、关闭到托盘、窗口记忆、快捷键、Android 后台播放 | 已完成 |
 | 阶段 6 | 打包与发布：Windows 安装包、Linux DEB / RPM / AppImage、Android APK、GitHub Actions 发版 | 已完成 |
 
 详细进度与验证记录见 [docs/progress.md](docs/progress.md)。
@@ -24,7 +24,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 - **音频播放**：Bilibili 音频流解析（DASH / 杜比 / Hi-Res 无损，按接口实际返回排序）、播放控制、进度拖动、音量、倍速、循环、随机、播放队列、后台播放、错误重试、断点恢复、系统媒体按键。
 - **收藏夹离线缓存**：播放收藏夹歌曲时自动把音频缓存到对应收藏夹文件夹（播完前落盘），也保留右侧缓存按钮支持进度、暂停 / 继续与失败重试；收藏夹列表、歌曲列表与缩略图引用保存在 `favorites.json`，缩略图和音频文件按收藏夹分目录存放，断网可查看列表与缩略图并直接播放已缓存音频；设置页提供「清理所有缓存」。
 - **最近播放**：本地记录最近播放曲目，可离线重播或加入队列。
-- **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、应用内快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）、可在设置页配置的全局桌面快捷键（播放 / 暂停、上一首、下一首，初始均未设置；Linux X11 使用 X11 全局抓键、Wayland 使用 XDG GlobalShortcuts Portal，Windows 使用 `RegisterHotKey`）、Mini Player 小窗口、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
+- **桌面端**：系统托盘、最小化 / 关闭到托盘、窗口尺寸与位置记忆、应用内快捷键（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首）、可在设置页配置的全局桌面快捷键（播放 / 暂停、上一首、下一首，初始均未设置；Linux X11 使用 X11 全局抓键、Wayland 使用 XDG GlobalShortcuts Portal，Windows 使用 `RegisterHotKey`）、系统媒体信息（Linux MPRIS 2.0 / Windows SMTC）。
 - **Android**：后台播放前台服务、通知栏与锁屏媒体控制、耳机按键、音频焦点、通知权限请求、预测性返回适配。
 
 ## 技术栈
@@ -55,7 +55,7 @@ Musplay 是一款基于 Flutter + Dart 的跨平台 Bilibili 音频播放器，�
 
 ```text
 lib/
-├── app/                  # 应用入口、路由、主题、外壳布局、Mini Player、导航定义
+├── app/                  # 应用入口、路由、主题、外壳布局、导航定义
 │   ├── app.dart
 │   ├── router.dart
 │   ├── layout/
@@ -73,7 +73,6 @@ lib/
 │   └── services/
 ├── features/             # 按功能划分的界面与状态
 │   ├── auth/
-│   ├── home/
 │   ├── search/
 │   ├── library/
 │   ├── playlist/

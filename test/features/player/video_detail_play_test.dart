@@ -115,6 +115,24 @@ void main() {
           },
         });
       }
+      if (path == '/x/v2/reply') {
+        return _json({
+          'code': 0,
+          'data': {
+            'page': {'num': 1, 'size': 20, 'count': 1},
+            'replies': [
+              {
+                'rpid': 1001,
+                'ctime': 1700000000,
+                'like': 1,
+                'rcount': 0,
+                'member': {'mid': 42, 'uname': '评论用户', 'avatar': ''},
+                'content': {'message': '测试评论内容'},
+              },
+            ],
+          },
+        });
+      }
       return _json({'code': -404, 'message': 'not found'});
     });
 
@@ -155,6 +173,11 @@ void main() {
     expect(find.text('默认选择最佳音质 · Hi-Res 无损'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '立即播放'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, '加入队列'), findsOneWidget);
+    // 未登录时不显示加入收藏夹入口，但展示评论区。
+    expect(find.text('加入收藏夹'), findsNothing);
+    expect(find.text('评论'), findsOneWidget);
+    expect(find.text('评论用户'), findsOneWidget);
+    expect(find.text('测试评论内容'), findsOneWidget);
 
     // 不再展示音频流选择列表，默认使用最佳音质播放
     expect(find.text('可用音频流'), findsNothing);

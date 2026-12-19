@@ -36,24 +36,27 @@ void _setWindowSize(WidgetTester tester, Size size) {
 }
 
 void main() {
-  testWidgets('桌面端展示侧边栏、首页内容与底部播放栏', (tester) async {
+  testWidgets('桌面端默认进入搜索页并展示侧边栏与底部播放栏', (tester) async {
     _setWindowSize(tester, const Size(1280, 800));
 
     await tester.pumpWidget(await _buildApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('把 Bilibili 的声音，留在 Musplay。'), findsOneWidget);
+    expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
     expect(find.text('未在播放'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text('搜索'), findsWidgets);
+    expect(find.text('首页'), findsNothing);
+    expect(find.text('使用提示'), findsNothing);
     expect(find.textContaining('阶段'), findsNothing);
     expect(find.text('开发进度'), findsNothing);
     expect(find.text('歌单'), findsNothing);
     expect(find.text('本地收藏'), findsNothing);
-    expect(find.text('使用提示'), findsOneWidget);
+    for (final label in ['搜索', '收藏夹', '历史', '设置']) {
+      expect(find.text(label), findsWidgets);
+    }
   });
 
-  testWidgets('移动端展示底部导航并切换到搜索页', (tester) async {
+  testWidgets('移动端展示底部导航并切换到收藏夹', (tester) async {
     _setWindowSize(tester, const Size(400, 800));
 
     await tester.pumpWidget(await _buildApp());
@@ -61,11 +64,12 @@ void main() {
 
     final navigationBar = find.byType(NavigationBar);
     expect(navigationBar, findsOneWidget);
+    expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
     expect(find.textContaining('阶段'), findsNothing);
     expect(find.text('开发进度'), findsNothing);
     expect(find.text('歌单'), findsNothing);
-    expect(find.text('更多入口'), findsOneWidget);
-    for (final label in ['首页', '搜索', '收藏夹', '设置']) {
+    expect(find.text('首页'), findsNothing);
+    for (final label in ['搜索', '收藏夹', '历史', '设置']) {
       expect(
         find.descendant(of: navigationBar, matching: find.text(label)),
         findsOneWidget,
@@ -73,19 +77,24 @@ void main() {
     }
 
     await tester.tap(
+      find.descendant(of: navigationBar, matching: find.text('收藏夹')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('登录后查看 Bilibili 收藏夹'), findsOneWidget);
+
+    await tester.tap(
       find.descendant(of: navigationBar, matching: find.text('搜索')),
     );
     await tester.pumpAndSettle();
-
     expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
   });
 
-  testWidgets('移动端窄屏下首页、收藏夹与设置页布局正常且无本地收藏', (tester) async {
+  testWidgets('移动端窄屏下搜索、收藏夹与设置页布局正常且无本地收藏', (tester) async {
     _setWindowSize(tester, const Size(360, 640));
 
     await tester.pumpWidget(await _buildApp());
     await tester.pumpAndSettle();
-    expect(find.text('更多入口'), findsOneWidget);
+    expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
     expect(find.text('本地收藏'), findsNothing);
 
     final navigationBar = find.byType(NavigationBar);

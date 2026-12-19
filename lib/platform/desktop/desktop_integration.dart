@@ -10,7 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../features/player/application/playback_coordinator.dart';
 import '../../features/player/domain/player_state.dart';
 
-/// 桌面平台集成：窗口尺寸记忆、系统托盘、关闭到托盘与 Mini Player。
+/// 桌面平台集成：窗口尺寸记忆、系统托盘与关闭到托盘。
 ///
 /// 仅在 Linux / Windows 的 `main()` 中初始化；测试与移动端不会触发平台插件。
 class DesktopIntegration {
@@ -20,11 +20,8 @@ class DesktopIntegration {
 
   static const _kTrayIconAsset = 'assets/icons/tray_icon.png';
   static const _kMinimumSize = Size(960, 640);
-  static const _kMiniSize = Size(420, 200);
-  static const _kMiniMinimumSize = Size(360, 180);
 
   bool _initialized = false;
-  bool _mini = false;
   bool _quitting = false;
   SharedPreferences? _preferences;
   PlaybackCoordinator? _coordinator;
@@ -32,7 +29,6 @@ class DesktopIntegration {
   TrayIcon? _trayIcon;
   Menu? _menu;
   final List<MenuItem> _menuItems = [];
-  Rect? _miniRestoreBounds;
   StreamSubscription<PlayerState>? _playerSubscription;
   Timer? _saveBoundsTimer;
   String? _lastTooltipItemId;
@@ -102,7 +98,6 @@ class DesktopIntegration {
       return;
     }
     if (event is WindowMovedEvent || event is WindowResizedEvent) {
-      if (_mini) return;
       _scheduleSaveBounds();
     }
   }
@@ -115,7 +110,7 @@ class DesktopIntegration {
   void _saveBounds() {
     final window = _window;
     final prefs = _preferences;
-    if (window == null || prefs == null || _mini) return;
+    if (window == null || prefs == null) return;
     try {
       final rect = window.bounds.toRect();
       if (rect.width < _kMinimumSize.width ||
@@ -222,41 +217,6 @@ class DesktopIntegration {
     } catch (_) {}
     final closed = _window?.close() ?? false;
     if (!closed) exit(0);
-  }
-
-  /// 进入 / 退出 Mini Player 窗口模式。
-  Future<void> setMiniPlayer(bool enabled) async {
-    if (!_initialized || _mini == enabled) return;
-    final window = _window;
-    if (window == null) return;
-    _mini = enabled;
-    try {
-      if (enabled) {
-        _saveBoundsTimer?.cancel();
-        _miniRestoreBounds = window.bounds.toRect();
-        window.minimumSize = _kMiniMinimumSize.toNative();
-        final position = window.position.toOffset();
-        window.bounds =
-            Rect.fromLTWH(position.dx, position.dy, _kMiniSize.width, _kMiniSize.height)
-                .toNative();
-        window.isAlwaysOnTop = true;
-        window.show();
-        window.focus();
-      } else {
-        window.isAlwaysOnTop = false;
-        window.minimumSize = _kMinimumSize.toNative();
-        final restore = _miniRestoreBounds;
-        if (restore != null) {
-          window.bounds = restore.toNative();
-          _miniRestoreBounds = null;
-        }
-        window.show();
-        window.focus();
-        _scheduleSaveBounds();
-      }
-    } catch (_) {
-      // 窗口模式切换失败时不影响应用内状态
-    }
   }
 
   Future<void> dispose() async {

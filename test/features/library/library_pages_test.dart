@@ -269,6 +269,10 @@ void main() {
       dio: createBilibiliDio(adapter: adapter),
     );
     expect(find.text('主界面收藏夹'), findsOneWidget);
+    // 默认折叠，展开后才显示收藏夹列表
+    expect(find.text('默认收藏夹'), findsNothing);
+    await tester.tap(find.text('主界面收藏夹'));
+    await tester.pumpAndSettle();
     expect(find.text('默认收藏夹'), findsOneWidget);
     expect(find.text('隐藏收藏夹'), findsOneWidget);
 

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/favorites/presentation/favorites_page.dart';
 import '../features/history/presentation/history_page.dart';
-import '../features/home/presentation/home_page.dart';
 import '../features/search/presentation/search_page.dart';
 import '../features/search/presentation/video_detail_page.dart';
 import '../features/settings/presentation/settings_page.dart';
@@ -16,7 +15,7 @@ import 'navigation/app_destination.dart';
 /// 全局路由配置。
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
-    initialLocation: AppDestination.home.route,
+    initialLocation: AppDestination.search.route,
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
@@ -54,7 +53,6 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 Widget _pageFor(AppDestination destination) => switch (destination) {
-  AppDestination.home => const HomePage(),
   AppDestination.search => const SearchPage(),
   AppDestination.favorites => const FavoritesPage(),
   AppDestination.history => const HistoryPage(),

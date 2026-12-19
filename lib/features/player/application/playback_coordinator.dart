@@ -5,6 +5,7 @@ import '../../../data/models/audio_stream.dart';
 import '../domain/audio_engine.dart';
 import '../domain/playback_item.dart';
 import '../domain/playback_position_store.dart';
+import '../domain/playback_queue_store.dart';
 import '../domain/player_state.dart';
 
 /// 根据队列项解析当前可用的音频流；[forceRefresh] 为 true 时忽略缓存。
@@ -21,6 +22,7 @@ class PlaybackCoordinator {
     required this.engine,
     required this.resolveStream,
     this.positionStore,
+    this.queueStore,
     this.engineInitError,
     this.onTrackStarted,
     this.loadTimeout = const Duration(seconds: 10),
@@ -31,11 +33,15 @@ class PlaybackCoordinator {
   }) : _random = random ?? Random() {
     _engineState = engine.state;
     _engineSub = engine.stateStream.listen(_onEngineState);
+    _restoreQueue();
   }
 
   final AudioEngine engine;
   final AudioStreamResolver resolveStream;
   final PlaybackPositionStore? positionStore;
+
+  /// 播放队列持久化（启动时恢复上次关闭时的播放列表）。
+  final PlaybackQueueStore? queueStore;
   final String? engineInitError;
   final void Function(PlaybackItem item)? onTrackStarted;
 
@@ -105,6 +111,43 @@ class PlaybackCoordinator {
     if (!_disposed) _stateController.add(_buildState());
   }
 
+  /// 从本地存储恢复上次播放队列；不自动加载或播放，等待用户操作。
+  void _restoreQueue() {
+    final snapshot = queueStore?.load();
+    if (snapshot == null || snapshot.items.isEmpty) return;
+    _items
+      ..clear()
+      ..addAll(snapshot.items);
+    _currentIndex = snapshot.currentIndex.clamp(0, _items.length - 1);
+    _shuffle = snapshot.shuffle;
+    _repeatMode = snapshot.repeatMode;
+    _rebuildOrder();
+    _duration = _items[_currentIndex].duration;
+    _position = Duration.zero;
+    _status = PlayerStatus.idle;
+  }
+
+  Future<void> _persistQueue() async {
+    final store = queueStore;
+    if (store == null) return;
+    try {
+      if (_items.isEmpty) {
+        await store.clear();
+        return;
+      }
+      await store.save(
+        PlaybackQueueSnapshot(
+          items: List.unmodifiable(_items),
+          currentIndex: _currentIndex,
+          shuffle: _shuffle,
+          repeatMode: _repeatMode,
+        ),
+      );
+    } catch (_) {
+      // 忽略队列持久化失败
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // 队列与播放控制
   // ---------------------------------------------------------------------------
@@ -118,6 +161,7 @@ class PlaybackCoordinator {
     _currentIndex = 0;
     _consecutiveFailures = 0;
     _rebuildOrder();
+    await _persistQueue();
     await _loadCurrent();
   }
 
@@ -131,6 +175,7 @@ class PlaybackCoordinator {
     _currentIndex = startIndex.clamp(0, _items.length - 1);
     _consecutiveFailures = 0;
     _rebuildOrder();
+    await _persistQueue();
     await _loadCurrent();
   }
 
@@ -149,6 +194,7 @@ class PlaybackCoordinator {
         completed || state.isPlaying || _status == PlayerStatus.loading;
     _items[_currentIndex] = item.withPreferredStream(stream);
     _consecutiveFailures = 0;
+    await _persistQueue();
     _emit();
     await _loadCurrent(startPosition: resumeAt, autoPlay: autoPlay);
   }
@@ -165,6 +211,7 @@ class PlaybackCoordinator {
       return;
     }
     _items[index] = current.withPreferredStream(stream);
+    unawaited(_persistQueue());
     _emit();
   }
 
@@ -175,6 +222,7 @@ class PlaybackCoordinator {
       _items.add(item);
       _currentIndex = 0;
       _rebuildOrder();
+      await _persistQueue();
       _emit();
       await _loadCurrent();
       return true;
@@ -183,6 +231,7 @@ class PlaybackCoordinator {
     _items.insert(insertIndex, item);
     if (insertIndex <= _currentIndex) _currentIndex++;
     _rebuildOrder();
+    await _persistQueue();
     _emit();
     return true;
   }
@@ -205,16 +254,19 @@ class PlaybackCoordinator {
       _position = Duration.zero;
       _duration = Duration.zero;
       _buffered = Duration.zero;
+      await _persistQueue();
       _emit();
       return;
     }
     if (wasCurrent) {
       _currentIndex = index.clamp(0, _items.length - 1);
       _rebuildOrder();
+      await _persistQueue();
       await _loadCurrent(autoPlay: wasPlaying);
     } else {
       if (index < _currentIndex) _currentIndex--;
       _rebuildOrder();
+      await _persistQueue();
       _emit();
     }
   }
@@ -233,6 +285,7 @@ class PlaybackCoordinator {
     _position = Duration.zero;
     _duration = Duration.zero;
     _buffered = Duration.zero;
+    await _persistQueue();
     _emit();
   }
 
@@ -251,6 +304,7 @@ class PlaybackCoordinator {
     } else {
       _rebuildOrder();
     }
+    await _persistQueue();
     await _loadCurrent();
   }
 
@@ -262,6 +316,7 @@ class PlaybackCoordinator {
     _currentIndex = nextIndex;
     _orderPosition = _order.indexOf(nextIndex);
     _consecutiveFailures = 0;
+    await _persistQueue();
     await _loadCurrent();
   }
 
@@ -280,6 +335,7 @@ class PlaybackCoordinator {
     _currentIndex = previousIndex;
     _orderPosition = _order.indexOf(previousIndex);
     _consecutiveFailures = 0;
+    await _persistQueue();
     await _loadCurrent();
   }
 
@@ -298,7 +354,7 @@ class PlaybackCoordinator {
     if (_status == PlayerStatus.error || _status == PlayerStatus.idle) {
       _consecutiveFailures = 0;
       await _loadCurrent(
-        startPosition: _status == PlayerStatus.idle ? Duration.zero : _position,
+        startPosition: _status == PlayerStatus.idle ? null : _position,
       );
       return;
     }
@@ -381,6 +437,7 @@ class PlaybackCoordinator {
   void setRepeatMode(PlaybackRepeatMode mode) {
     if (_repeatMode == mode) return;
     _repeatMode = mode;
+    unawaited(_persistQueue());
     _emit();
   }
 
@@ -388,6 +445,7 @@ class PlaybackCoordinator {
     if (_shuffle == enabled) return;
     _shuffle = enabled;
     _rebuildOrder();
+    unawaited(_persistQueue());
     _emit();
   }
 
@@ -664,6 +722,7 @@ class PlaybackCoordinator {
       }
       _currentIndex = nextIndex;
       _orderPosition = _order.indexOf(nextIndex);
+      await _persistQueue();
       _emit();
       await _loadCurrent(startPosition: Duration.zero);
     } finally {
@@ -727,6 +786,7 @@ class PlaybackCoordinator {
     }
     _currentIndex = nextIndex;
     _orderPosition = _order.indexOf(nextIndex);
+    await _persistQueue();
     _emit();
     await _loadCurrent();
   }
@@ -817,6 +877,8 @@ class PlaybackCoordinator {
 
   Future<void> dispose() async {
     if (_disposed) return;
+    await _saveCurrentPosition();
+    await _persistQueue();
     _disposed = true;
     _loadGeneration++;
     await _engineSub.cancel();

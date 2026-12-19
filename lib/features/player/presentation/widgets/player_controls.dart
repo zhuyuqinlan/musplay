@@ -218,55 +218,6 @@ class PlayerIconButton extends StatelessWidget {
   }
 }
 
-/// 循环模式按钮：根据 [mode] 切换图标与激活态。
-class PlayerRepeatButton extends StatelessWidget {
-  const PlayerRepeatButton({
-    super.key,
-    required this.mode,
-    required this.onPressed,
-  });
-
-  final PlayerRepeatMode mode;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, label) = switch (mode) {
-      PlayerRepeatMode.off => (Icons.repeat_rounded, '循环：关'),
-      PlayerRepeatMode.all => (Icons.repeat_rounded, '循环：列表'),
-      PlayerRepeatMode.one => (Icons.repeat_one_rounded, '循环：单曲'),
-    };
-    return PlayerIconButton(
-      tooltip: label,
-      icon: icon,
-      selected: mode != PlayerRepeatMode.off,
-      onPressed: onPressed,
-    );
-  }
-}
-
-/// 随机播放按钮。
-class PlayerShuffleButton extends StatelessWidget {
-  const PlayerShuffleButton({
-    super.key,
-    required this.shuffle,
-    required this.onPressed,
-  });
-
-  final bool shuffle;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return PlayerIconButton(
-      tooltip: '随机播放',
-      icon: Icons.shuffle_rounded,
-      selected: shuffle,
-      onPressed: onPressed,
-    );
-  }
-}
-
 /// 播放顺序按钮：单一按钮循环切换 顺序 → 随机 → 列表循环 → 单曲循环。
 class PlayerPlaybackModeSelector extends StatelessWidget {
   const PlayerPlaybackModeSelector({

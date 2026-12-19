@@ -85,7 +85,7 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color qrDarkModule;
   final Color qrQuietZone;
 
-  /// 品牌渐变的起止色，仅允许用于首页主视觉卡片。
+  /// 品牌渐变的起止色，当前未使用，仅保留供装饰场景按需取用。
   final Color gradientStart;
   final Color gradientEnd;
 

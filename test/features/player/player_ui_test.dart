@@ -17,6 +17,7 @@ import 'package:musplay/features/player/presentation/now_playing_page.dart';
 import 'package:musplay/features/player/presentation/queue_panel.dart';
 import 'package:musplay/features/player/presentation/widgets/player_bar.dart';
 import 'package:musplay/features/player/presentation/widgets/player_controls.dart';
+import 'package:musplay/features/player/presentation/widgets/player_progress.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/fake_audio_engine.dart';
@@ -179,7 +180,7 @@ void main() {
     expect(find.byType(NowPlayingView), findsOneWidget);
 
     // 全屏页：桌面端播放控制已移到播放栏，详情页展示只读评论区
-    expect(find.text('B 站评论区'), findsOneWidget);
+    expect(find.text('评论'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(NowPlayingView),
@@ -231,13 +232,118 @@ void main() {
     expect(find.byType(NowPlayingView), findsNothing);
   });
 
+  testWidgets('移动端全屏播放页合并随机与循环为单一播放顺序按钮', (tester) async {
+    final container = await _pumpShell(
+      tester,
+      const Size(400, 800),
+      queue: [_item('a', '移动端曲目')],
+    );
+    final coordinator = container.read(playbackCoordinatorProvider);
+
+    await tester.tap(find.text('移动端曲目'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingView), findsOneWidget);
+    // 主播放键保持屏幕水平居中，随机/循环合并后左右控件对称分布。
+    expect(
+      tester.getCenter(find.byType(PlayerPlayButton)).dx,
+      closeTo(200, 0.5),
+    );
+    expect(find.byTooltip('播放队列'), findsOneWidget);
+
+    expect(find.byTooltip('顺序播放'), findsOneWidget);
+    expect(find.byTooltip('随机播放'), findsNothing);
+    expect(find.byTooltip('循环：关'), findsNothing);
+
+    await tester.tap(find.byTooltip('顺序播放'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.shuffle, isTrue);
+    expect(find.byTooltip('随机播放'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('随机播放'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.shuffle, isFalse);
+    expect(coordinator.state.repeatMode, PlaybackRepeatMode.all);
+    expect(find.byTooltip('列表循环'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('列表循环'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.repeatMode, PlaybackRepeatMode.one);
+    expect(find.byTooltip('单曲循环'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('单曲循环'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.repeatMode, PlaybackRepeatMode.off);
+    expect(find.byTooltip('顺序播放'), findsOneWidget);
+  });
+
+  testWidgets('移动端全屏播放页拖动进度条可跳转', (tester) async {
+    final engine = FakeAudioEngine();
+    final container = await _pumpShell(
+      tester,
+      const Size(400, 800),
+      queue: [_item('a', '移动端曲目')],
+      engine: engine,
+    );
+    final coordinator = container.read(playbackCoordinatorProvider);
+
+    await tester.tap(find.text('移动端曲目'));
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(
+      find.descendant(
+        of: find.byType(NowPlayingView),
+        matching: find.byType(PlayerProgress),
+      ),
+    );
+    await tester.dragFrom(
+      Offset(rect.left + rect.width * 0.25, rect.center.dy),
+      Offset(rect.width * 0.5, 0),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(engine.seeks, isNotEmpty);
+    expect(engine.seeks.last.inMilliseconds, closeTo(150000, 1500));
+    expect(coordinator.state.position.inMilliseconds, closeTo(150000, 2000));
+  });
+
+  testWidgets('桌面端播放栏拖动进度条可跳转', (tester) async {
+    final engine = FakeAudioEngine();
+    final container = await _pumpShell(
+      tester,
+      const Size(1280, 800),
+      queue: [_item('a', '桌面曲目')],
+      engine: engine,
+    );
+    final coordinator = container.read(playbackCoordinatorProvider);
+
+    final rect = tester.getRect(
+      find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.byType(PlayerProgress),
+      ),
+    );
+    await tester.dragFrom(
+      Offset(rect.left + rect.width * 0.25, rect.center.dy),
+      Offset(rect.width * 0.5, 0),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(engine.seeks, isNotEmpty);
+    expect(engine.seeks.last.inMilliseconds, closeTo(150000, 1500));
+    expect(coordinator.state.position.inMilliseconds, closeTo(150000, 2000));
+  });
+
   testWidgets('点击侧边栏 tab 会收起歌曲详情页并跳转', (tester) async {
     final container = await _pumpShell(
       tester,
       const Size(1280, 800),
       queue: [_item('a', '第一首')],
     );
-    expect(container.read(playbackCoordinatorProvider).state.currentItem, isNotNull);
+    expect(
+      container.read(playbackCoordinatorProvider).state.currentItem,
+      isNotNull,
+    );
 
     await tester.tap(
       find.descendant(
@@ -279,6 +385,29 @@ void main() {
     await container.read(playbackCoordinatorProvider).clearQueue();
     await tester.pumpAndSettle();
     expect(find.text('移动端曲目'), findsNothing);
+  });
+
+  testWidgets('播放队列只有一首时也可以清空', (tester) async {
+    final container = await _pumpShell(
+      tester,
+      const Size(1280, 800),
+      queue: [_item('a', '唯一曲目')],
+    );
+    final coordinator = container.read(playbackCoordinatorProvider);
+
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('播放队列'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('播放队列 · 1 首'), findsOneWidget);
+    final clearButton = find.widgetWithText(TextButton, '清空');
+    expect(tester.widget<TextButton>(clearButton).onPressed, isNotNull);
+
+    await tester.tap(clearButton);
+    await tester.pumpAndSettle();
+    expect(coordinator.state.queue, isEmpty);
+    expect(find.byType(QueuePanelBody), findsNothing);
   });
 
   testWidgets('播放错误时显示可读文案，全屏页提供重试', (tester) async {

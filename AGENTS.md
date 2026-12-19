@@ -7,24 +7,25 @@ Musplay：基于 Flutter + Dart 的跨平台 Bilibili 音频播放器。纯客�
 ```bash
 make pub-get             # flutter pub get
 make check               # flutter analyze + flutter test（必须全部通过）
-make run-linux           # 或 make run-android / make run-windows
-make build-apk           # Android release APK（自动使用官方存储镜像）
+make fmt                 # dart format lib test
+make run-linux           # 或 make run / make run-android / make run-windows
+make build-apk           # Android release APK（Makefile 已设置官方存储镜像）
 make help                # 查看全部 Makefile 目标
 
-flutter test test/core/network/wbi_signer_test.dart  # 单个文件
+flutter test test/core/network/wbi_signer_test.dart  # 单个测试文件
 ```
 
 - 工具链由 `mise.toml` 管理：`flutter = stable`（实测 3.50.3 / Dart 3.14.3）、`java = 21`。镜像走 `pub.flutter-io.cn` / `storage.flutter-io.cn`。
 - Android 构建若提示找不到 `flutter_embedding_debug` 引擎产物，覆盖镜像：`FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com flutter build apk --debug`。
-- Windows 构建必须在 Windows 主机执行。
+- Windows 构建必须在 Windows 主机执行；`make run-android` 需已授权设备，可用 `ANDROID_DEVICE=<id>` 指定。
 - 改完代码先 `flutter analyze` 再 `flutter test`，两者都过才算完成验证。
 
 ## 系统依赖（Linux 构建 / 运行）
 
-- `libsecret` 开发包：Fedora `libsecret-devel`，Debian/Ubuntu `libsecret-1-dev`（`flutter_secure_storage` 编译需要）；运行时需可用密钥环（KWallet / GNOME Keyring），不可用时降级为内存 Cookie，不崩溃。
-- `libmpv`：Linux 构建时由 `linux/libmpv.cmake` 自动下载 LGPL 预编译库（`libmpv-r29`，SHA-256 校验，缓存于 `~/.cache/musplay/libmpv`）并随应用 `bundle/lib/libmpv.so.2` 分发，运行时不依赖系统 `mpv-libs`；可用 `-DLIBMPV_LOCAL_PATH=...` 指定本地库。Windows 由 `windows/libmpv.cmake` 下载同一 LGPL 版本的 amd64 / arm64 `libmpv-2.dll`，替换 `media_kit_libs_windows_audio` 的旧库并随应用打包。
-- `libsecret-devel` 缺失会导致 `flutter build linux` 失败（不会让 `flutter test` 失败）；桌面托盘 / 窗口管理还需要 GTK 3、X11、Xi 开发包（`libgtk-3-dev libx11-dev libxi-dev`）。
-- Linux arm64 构建需在 arm64 主机使用从 Flutter 源码拉取的原生 arm64 Dart SDK；Windows arm64 需原生 arm64 Flutter 工具链（`FLUTTER_HOST_ARCH=arm64`）。
+- `libsecret` 开发包：Fedora `libsecret-devel`，Debian/Ubuntu `libsecret-1-dev`（`flutter_secure_storage` 编译需要）；缺失只导致 `flutter build linux` 失败，不影响 `flutter test`。运行时需可用密钥环（KWallet / GNOME Keyring），不可用时降级为内存 Cookie，不崩溃。
+- 桌面托盘 / 窗口管理还需要 GTK 3、X11、Xi 开发包（`libgtk-3-dev libx11-dev libxi-dev`）。
+- `libmpv`：Linux `linux/libmpv.cmake` 构建时下载校验 LGPL `libmpv-r29`（缓存 `~/.cache/musplay/libmpv`）并随 bundle 分发 `libmpv.so.2`；Windows `windows/libmpv.cmake` 下载 amd64 / arm64 `libmpv-2.dll` 替换 `media_kit_libs_windows_audio` 的旧库并打包。运行时都不依赖系统 mpv / libmpv；可用 `-DLIBMPV_LOCAL_PATH=...` 指定本地库。
+- Linux arm64 需在 arm64 主机用从 Flutter 源码拉取的原生 arm64 Dart SDK；Windows arm64 用原生 arm64 Flutter 工具链（`FLUTTER_HOST_ARCH=arm64`）。
 
 ## 架构
 
@@ -35,28 +36,35 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 ```
 
 - `lib/app/`：入口 `app.dart`、路由 `router.dart`（GoRouter `StatefulShellRoute.indexedStack`）、外壳布局、主题、导航（`AppDestination` 单一来源）。
-- `lib/core/`：`network`（Dio + Bilibili API 客户端、Cookie、WBI 签名）、`storage`、`constants`、`utils`、`widgets`。
+- `lib/core/`：`network`（Dio + Bilibili API 客户端、Cookie、WBI 签名、App 签名）、`storage`、`constants`、`utils`、`widgets`。
 - `lib/data/`：`models`、`services`（Bilibili API 按领域拆分）、`repositories`（组合 service + 存储）、`data_providers.dart`（Riverpod DI）。
-- `lib/features/<name>/`：`application`（Provider / Notifier）、`domain`（按需）、`infrastructure`（按需）、`presentation`（页面 / 组件）。
-- `lib/platform/`：阶段 5 平台适配器，业务层不直接 import 平台插件。
+- `lib/features/<name>/`：`application`（Provider / Notifier）、`domain`（按需）、`infrastructure`（按需）、`presentation`（页面 / 组件）。现有模块：auth、search、library、playlist、favorites、history、player、cache、settings、space。
+- `lib/platform/`：平台适配器，业务层不直接 import 平台插件。
 
 ### 关键约定
 
-- **状态管理**：`flutter_riverpod` 3.x，优先 `NotifierProvider` / `AsyncNotifierProvider`。页面状态放 `features/<name>/application`，全局服务通过 Provider 注入。本地曲库 / 歌单 / 收藏 / 最近播放 / 下载任务元数据通过 `LocalLibraryController` 与 `DownloadController` 统一管理，使用 SharedPreferences JSON 持久化（`core/storage/library_store.dart`）。
-- **网络层不依赖 Riverpod**：`BilibiliApiClient` 是纯 Dart，签名 / Cookie / 错误映射独立可单测；`-101` → 登录过期，`-352` 刷新 WBI 密钥重试一次，`-412/-799/-509` 风控，`-403/-689` 权限。
-- **播放器**：`PlaybackCoordinator`（`features/player/application`）是纯 Dart 协调器，单测友好；`JustAudioEngine` 实现统一 `AudioEngine` 接口；队列 / 循环 / 随机全由协调器控制，不依赖引擎层。不使用 `StreamAudioSource`（media_kit 不支持），用 `AudioSource.uri` + `Referer`/`User-Agent`。
-- **Widget 不写业务逻辑**，只监听状态并发送意图；副作用由 Notifier / Repository / `LibraryActions` 发起。
-- **桌面与平台适配**：`main()` 仅在 Linux / Windows 初始化 `DesktopIntegration`（系统托盘、关闭到托盘、窗口记忆、桌面通知、Mini Player），业务层不直接依赖平台插件；Android 通过 `audio_service` 前台服务与 `audio_session` 处理后台播放、媒体按键与音频焦点。
-- **发版**：`.github/workflows/release.yml` 构建 Windows amd64/arm64、Linux amd64/arm64（DEB / RPM / AppImage 与 DEB/RPM 签名）、Android APK，生成 `SHA256SUMS` 并发布 GitHub Release；打包脚本在 `packaging/`。
+- **Widget 库是 `package:material_ui/material_ui.dart`，不要 import `package:flutter/material.dart`**（项目依赖官方 `material_ui` 包替代 Flutter 自带 Material）。
+- **状态管理**：`flutter_riverpod` 3.x，优先 `NotifierProvider` / `AsyncNotifierProvider`。页面状态放 `features/<name>/application`，全局服务通过 Provider 注入。Widget 不写业务逻辑，只监听状态并发送意图；副作用由 Notifier / Repository / `LibraryActions` 发起。
+- **导航**：启动默认进入搜索页；桌面侧边栏与移动端底部导航只有 4 个目标（搜索、收藏夹、历史、设置），没有首页 Tab。断点为 840px（`core/utils/breakpoints.dart`）。
+- **网络层不依赖 Riverpod**：`BilibiliApiClient` 是纯 Dart，签名 / Cookie / 错误映射独立可单测；`-101`/`-658` → 登录过期，`-352` 刷新 WBI 密钥重试一次，`-412/-799/-509` 风控，`-403/-689` 权限。写接口用 `postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF。
+- **登录**：仅支持扫码登录（桌面弹窗、移动端 `/login` 页）；`AuthRepository` 的成功登录态会本地缓存，断网回退本地登录态。
+- **播放器**：`PlaybackCoordinator`（`features/player/application`）是纯 Dart 协调器，队列 / 循环 / 随机 / 失败重试全部由它控制；`JustAudioEngine` 实现统一 `AudioEngine` 接口。每次只加载单个 `AudioSource.uri`（带 `Referer`/`User-Agent`），不使用 `StreamAudioSource`（media_kit 不支持）或引擎层播放列表。桌面 libmpv 初始化与 `AudioService.init` 在 `main()` 中，全部运行在主 isolate（`audio_service_mpris` 要求）。
+- **桌面与平台适配**：`main()` 仅在 Linux / Windows 初始化 `DesktopIntegration`（窗口尺寸 / 位置记忆、系统托盘、关闭到托盘），并注册桌面全局快捷键（初始为空）；Android 通过 `audio_service` 前台服务与 `audio_session` 处理后台播放、媒体按键与音频焦点。
+- **发版**：`.github/workflows/release.yml` 在 `v*` 标签或手动触发时跑 analyze + test，构建 Windows、Linux（DEB/RPM/AppImage 与签名）、Android APK，生成 `SHA256SUMS` 并发布 GitHub Release。仅需 Secret `GPG_PRIVATE_KEY`，Android 签名密钥由 `scripts/derive-android-keystore.sh` 从同一私钥确定性派生；打包脚本在 `packaging/`。
+
+### 数据存储
+
+- SharedPreferences：主题（`settings.theme_mode`）、设置、全局快捷键、最近播放、缓存任务元数据、播放队列 / 断点进度（`core/storage/preferences.dart`、`core/storage/library_store.dart`）。
+- 收藏夹缓存：统一应用数据目录（`core/storage/app_paths.dart`）下的 `favorites.json` + `favorites/<收藏夹ID>/`（`cover_*` / `thumb_*` / `audio_*`），由 `FavoritesCacheRepository` 与 `CacheController` 维护；只存相对路径引用。设置页「清理所有缓存」只删音频文件与任务记录。
+- Bilibili Cookie / `refresh_token`：`SecureKeyValueStore`（`flutter_secure_storage`），测试与降级用 `MemoryKeyValueStore`（`core/storage/secure_store.dart`）。
 
 ## 测试
 
-- 测试用 `FakeAudioEngine`（`test/helpers/fake_audio_engine.dart`）与 `createTestPlaybackCoordinator`（`test/helpers/test_playback.dart`）注入播放协调器。
-- widget 测试用 `SharedPreferences.setMockInitialValues()` + `ProviderScope.overrides` 覆盖 `sharedPreferencesProvider`、`secureKeyValueStoreProvider`（`MemoryKeyValueStore`）、`playbackCoordinatorProvider`。
+- `sharedPreferencesProvider` 没有默认值，未覆盖会抛异常；`playbackCoordinatorProvider` 默认使用真实引擎。Widget 测试必须用 `SharedPreferences.setMockInitialValues()` + `ProviderScope.overrides` 覆盖 `sharedPreferencesProvider`、`secureKeyValueStoreProvider`（`MemoryKeyValueStore`）、`playbackCoordinatorProvider`（参考 `test/widget_test.dart`）。
+- 播放器测试用 `FakeAudioEngine`（`test/helpers/fake_audio_engine.dart`）与 `createTestPlaybackCoordinator`（`test/helpers/test_playback.dart`）；全局快捷键测试用 `FakeGlobalHotkeyRegistrar`（`test/helpers/fake_global_hotkey_registrar.dart`）。
 - 桌面 / 移动响应式测试通过 `tester.view.physicalSize` 改窗口尺寸（断点 840px）。
-- 平台插件（真实音频、MPRIS、SMTC、Android 前台服务、系统托盘 / Mini Player）不在单测覆盖，需真机 / 桌面环境验证。
-- 下载测试通过 Fake Dio 适配器与临时目录覆盖断点续传 / 文件写入；本地曲库测试使用 `SharedPreferences.setMockInitialValues`。
-- 主题键 `settings.theme_mode`（`system` / `light` / `dark`），持久化在 SharedPreferences。
+- 平台插件（真实音频、MPRIS、SMTC、Android 前台服务、系统托盘 / 窗口管理器）不在单测覆盖，需真机 / 桌面环境验证。
+- 下载 / 缓存测试通过 Fake Dio 适配器与临时目录覆盖断点续传与文件写入；本地曲库与收藏夹测试使用 `SharedPreferences.setMockInitialValues` 或临时目录。
 
 ## 设计系统
 
@@ -67,6 +75,6 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 - 强调色紫罗兰 `#6E56CF`，一屏一个强调点；卡片靠 1px 描边区分层级，不用阴影；不堆渐变。
 - 新增依赖必须审计许可证并更新 `docs/licenses.md`（保持与 MIT 兼容，不引入 GPL / 非商业许可代码）。
 
-## 项目阶段
+## 项目状态
 
-`docs/progress.md` 记录各阶段完成情况。阶段 1-3 已完成（基础 / Bilibili API / 播放器），阶段 4-6（音乐管理 / 平台适配 / 打包发布）未开始。未实现的模块用明确阶段说明页，不放无效按钮。
+阶段 1-6 均已完成（基础 / Bilibili API / 播放器 / 音乐管理 / 平台适配 / 打包发布），验证记录见 `docs/progress.md`。未实现的模块用明确说明页，不放无效按钮。

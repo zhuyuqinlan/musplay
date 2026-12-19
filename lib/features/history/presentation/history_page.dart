@@ -9,6 +9,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../data/models/auth_state.dart';
 import '../../../data/models/user_content.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../auth/presentation/login_page.dart';
 import '../../library/application/library_actions_controller.dart';
 import '../../library/presentation/library_widgets.dart';
 import '../../playlist/application/local_library_controller.dart';
@@ -192,7 +193,7 @@ class _BilibiliHistoryView extends ConsumerWidget {
             title: '登录后查看 Bilibili 观看历史',
             message: '登录 Bilibili 账号后，可以同步最近的观看记录并继续播放。',
             actionLabel: '登录 Bilibili',
-            onAction: () => context.push('/login'),
+            onAction: () => openLogin(context),
           );
         }
         final async = ref.watch(historyControllerProvider);

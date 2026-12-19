@@ -1,6 +1,8 @@
 import '../../core/constants/bilibili_constants.dart';
 import '../../core/network/bilibili_api_client.dart';
 import '../../core/network/bilibili_exception.dart';
+import '../models/json_utils.dart';
+import '../models/search_suggestion.dart';
 import '../models/video_comment.dart';
 import '../models/video_detail.dart';
 import '../models/video_search_result.dart';
@@ -25,6 +27,33 @@ class VideoApi {
     return VideoSearchResult.fromData(Map<String, dynamic>.from(data));
   }
 
+  /// 获取搜索候选词（复刻 Bilibili 官网搜索框下拉建议）。
+  Future<List<SearchSuggestion>> fetchSearchSuggestions(String keyword) async {
+    final term = keyword.trim();
+    if (term.isEmpty) return const [];
+    final response = await _client.getRawJson(
+      '${BilibiliConstants.suggestBase}/main/suggest',
+      query: {'term': term, 'main_ver': 'v1', 'highlight': ''},
+    );
+    final code = asInt(response['code']);
+    if (code != 0) {
+      throw BilibiliException.fromApi(code, asString(response['message']));
+    }
+    final result = response['result'];
+    if (result is! Map) return const [];
+    final tags = result['tag'];
+    if (tags is! List) return const [];
+    final suggestions = <SearchSuggestion>[];
+    for (final item in tags) {
+      if (item is! Map) continue;
+      final suggestion = SearchSuggestion.fromJson(
+        Map<String, dynamic>.from(item),
+      );
+      if (suggestion.value.isNotEmpty) suggestions.add(suggestion);
+    }
+    return List.unmodifiable(suggestions);
+  }
+
   /// 获取视频评论（公开接口，只读浏览，按页码分页）。
   Future<VideoCommentsPage> fetchVideoComments({
     required int aid,
@@ -36,13 +65,7 @@ class VideoApi {
     }
     final data = await _client.getData(
       '${BilibiliConstants.apiBase}/x/v2/reply',
-      query: {
-        'type': 1,
-        'oid': aid,
-        'sort': 2,
-        'pn': page,
-        'ps': pageSize,
-      },
+      query: {'type': 1, 'oid': aid, 'sort': 2, 'pn': page, 'ps': pageSize},
     );
     if (data is! Map) {
       throw const BilibiliParseException('评论接口返回格式异常');

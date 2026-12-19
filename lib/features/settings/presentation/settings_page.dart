@@ -1,7 +1,6 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +13,7 @@ import '../../../data/data_providers.dart';
 import '../../../data/models/auth_state.dart';
 import '../../../data/models/cache_task.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../auth/presentation/login_page.dart';
 import '../../auth/presentation/logout_confirm.dart';
 import '../../cache/application/cache_controller.dart';
 import '../../favorites/application/favorite_visibility_controller.dart';
@@ -143,7 +143,7 @@ class SettingsPage extends ConsumerWidget {
                   title: const Text('登录已过期'),
                   subtitle: const Text('请重新扫码登录以继续访问账号内容'),
                   trailing: FilledButton.tonal(
-                    onPressed: () => context.push('/login'),
+                    onPressed: () => openLogin(context),
                     child: const Text('重新登录'),
                   ),
                 ),
@@ -152,7 +152,7 @@ class SettingsPage extends ConsumerWidget {
                   title: const Text('未登录'),
                   subtitle: const Text('登录后可访问收藏夹与历史记录'),
                   trailing: FilledButton.tonal(
-                    onPressed: () => context.push('/login'),
+                    onPressed: () => openLogin(context),
                     child: const Text('扫码登录'),
                   ),
                 ),
@@ -161,85 +161,97 @@ class SettingsPage extends ConsumerWidget {
           ),
           if (isLoggedIn && foldersAsync != null) ...[
             const SizedBox(height: 28),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '主界面收藏夹',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '刷新收藏夹',
-                  onPressed: () => ref.invalidate(favoriteFoldersProvider),
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '开启的收藏夹会作为歌单显示在主界面，关闭后隐藏。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
             Card(
               clipBehavior: Clip.antiAlias,
-              child: foldersAsync.when(
-                loading: () => const ListTile(
-                  leading: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  title: Text('正在加载收藏夹…'),
-                ),
-                error: (error, stackTrace) => ListTile(
-                  leading: Icon(
-                    Icons.error_outline_rounded,
-                    color: theme.colorScheme.error,
-                  ),
-                  title: const Text('无法加载收藏夹'),
-                  subtitle: Text(errorMessageFor(error)),
-                  trailing: TextButton(
-                    onPressed: () => ref.invalidate(favoriteFoldersProvider),
-                    child: const Text('重试'),
+              child: ExpansionTile(
+                key: const PageStorageKey('settings.favorite_folders'),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 20),
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                title: Text(
+                  '主界面收藏夹',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                data: (folders) {
-                  if (folders.isEmpty) {
-                    return const ListTile(
-                      leading: Icon(Icons.folder_open_rounded),
-                      title: Text('还没有 Bilibili 收藏夹'),
-                      subtitle: Text('在 Bilibili 收藏视频后，会显示在这里。'),
-                    );
-                  }
-                  return Column(
-                    children: [
-                      for (var i = 0; i < folders.length; i++) ...[
-                        if (i > 0) const Divider(indent: 20, endIndent: 20),
-                        SwitchListTile(
-                          title: Text(
-                            folders[i].title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${folders[i].mediaCount} 个视频 · '
-                            '${hiddenFolders.contains(folders[i].mediaId) ? '已隐藏' : '在主界面展示'}',
-                          ),
-                          value: !hiddenFolders.contains(folders[i].mediaId),
-                          onChanged: (visible) => ref
-                              .read(favoriteVisibilityProvider.notifier)
-                              .setFolderVisible(folders[i].mediaId, visible),
-                        ),
-                      ],
-                    ],
-                  );
-                },
+                subtitle: Text(
+                  '开启的收藏夹会作为歌单显示在主界面，关闭后隐藏。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            ref.invalidate(favoriteFoldersProvider),
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('刷新收藏夹'),
+                      ),
+                    ),
+                  ),
+                  foldersAsync.when(
+                    loading: () => const ListTile(
+                      leading: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      title: Text('正在加载收藏夹…'),
+                    ),
+                    error: (error, stackTrace) => ListTile(
+                      leading: Icon(
+                        Icons.error_outline_rounded,
+                        color: theme.colorScheme.error,
+                      ),
+                      title: const Text('无法加载收藏夹'),
+                      subtitle: Text(errorMessageFor(error)),
+                      trailing: TextButton(
+                        onPressed: () =>
+                            ref.invalidate(favoriteFoldersProvider),
+                        child: const Text('重试'),
+                      ),
+                    ),
+                    data: (folders) {
+                      if (folders.isEmpty) {
+                        return const ListTile(
+                          leading: Icon(Icons.folder_open_rounded),
+                          title: Text('还没有 Bilibili 收藏夹'),
+                          subtitle: Text('在 Bilibili 收藏视频后，会显示在这里。'),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          for (var i = 0; i < folders.length; i++) ...[
+                            if (i > 0) const Divider(indent: 20, endIndent: 20),
+                            SwitchListTile(
+                              title: Text(
+                                folders[i].title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                '${folders[i].mediaCount} 个视频 · '
+                                '${hiddenFolders.contains(folders[i].mediaId) ? '已隐藏' : '在主界面展示'}',
+                              ),
+                              value: !hiddenFolders.contains(
+                                folders[i].mediaId,
+                              ),
+                              onChanged: (visible) => ref
+                                  .read(favoriteVisibilityProvider.notifier)
+                                  .setFolderVisible(
+                                    folders[i].mediaId,
+                                    visible,
+                                  ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
           ],

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/constants/app_constants.dart';
 import '../features/player/application/player_providers.dart';
 import '../features/settings/application/theme_mode_controller.dart';
-import 'layout/mini_player_controller.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 
@@ -26,11 +25,6 @@ class MusplayApp extends ConsumerWidget {
             () => ref.read(playbackCoordinatorProvider).previous(),
         const SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
             () => ref.read(playbackCoordinatorProvider).next(),
-        const SingleActivator(
-          LogicalKeyboardKey.keyM,
-          control: true,
-          shift: true,
-        ): () => ref.read(miniPlayerEnabledProvider.notifier).toggle(),
       },
       child: Focus(
         autofocus: true,

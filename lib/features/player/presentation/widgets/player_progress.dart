@@ -108,9 +108,15 @@ class _PlayerProgressState extends State<PlayerProgress> {
                 : null,
             onHorizontalDragEnd: _interactive
                 ? (details) {
+                    // 先基于当前拖动比例计算目标位置，再结束拖动状态，
+                    // 否则 _ratio 会回退到旧的播放位置。
+                    final target = _ratioToDuration();
                     setState(() => _dragging = false);
-                    widget.onSeek?.call(_ratioToDuration());
+                    widget.onSeek?.call(target);
                   }
+                : null,
+            onHorizontalDragCancel: _interactive
+                ? () => setState(() => _dragging = false)
                 : null,
             onTapUp: _interactive
                 ? (details) {

@@ -10,6 +10,7 @@ import '../../core/utils/breakpoints.dart';
 import '../../data/models/audio_stream.dart';
 import '../../data/models/auth_state.dart';
 import '../../features/auth/application/auth_controller.dart';
+import '../../features/auth/presentation/login_page.dart';
 import '../../features/auth/presentation/logout_confirm.dart';
 import '../../features/player/application/player_providers.dart';
 import '../../features/player/presentation/now_playing_page.dart';
@@ -17,8 +18,6 @@ import '../../features/player/presentation/player_binding.dart';
 import '../../features/player/presentation/queue_panel.dart';
 import '../../features/player/presentation/widgets/player_bar.dart';
 import '../navigation/app_destination.dart';
-import 'mini_player_controller.dart';
-import 'mini_player_view.dart';
 
 /// 应用外壳：桌面端为侧边栏 + 内容区 + 底部播放栏，移动端为底部导航。
 class AppShell extends ConsumerWidget {
@@ -28,13 +27,11 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final miniPlayer = ref.watch(miniPlayerEnabledProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (AppBreakpoints.isCompact(constraints.maxWidth)) {
           return _MobileShell(navigationShell: navigationShell);
         }
-        if (miniPlayer) return const MiniPlayerView();
         return _DesktopShell(navigationShell: navigationShell);
       },
     );
@@ -534,13 +531,13 @@ class _AccountFooter extends ConsumerWidget {
             icon: Icons.lock_clock_outlined,
             title: '登录已过期',
             actionLabel: '重新登录',
-            onAction: () => context.push('/login'),
+            onAction: () => openLogin(context),
           ),
           AuthUnknown() || AuthLoggedOut() => _AccountTile(
             icon: Icons.account_circle_outlined,
             title: '未登录',
             actionLabel: '登录',
-            onAction: () => context.push('/login'),
+            onAction: () => openLogin(context),
           ),
         },
       ),

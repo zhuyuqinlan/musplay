@@ -9,6 +9,7 @@ FLUTTER_ARCH ?= $(shell uname -m | sed -e 's/x86_64/x64/' -e 's/aarch64/arm64/')
 BUNDLE_DIR ?= build/linux/$(FLUTTER_ARCH)/release/bundle
 ANDROID_STORAGE_BASE_URL ?= https://storage.googleapis.com
 SECRET_FILE ?= $(HOME)/.config/musplay/release-signing/private.asc
+ANDROID_DEVICE ?= $(shell adb devices 2>/dev/null | awk 'NR>1 && $$2 == "device" {print $$1; exit}')
 
 .DEFAULT_GOAL := help
 
@@ -42,7 +43,8 @@ run-linux: ## 运行 Linux 桌面端
 	$(FLUTTER) run -d linux
 
 run-android: ## 运行 Android 端（设备或模拟器）
-	$(FLUTTER) run -d android
+	@test -n "$(ANDROID_DEVICE)" || (echo "未检测到已授权的 Android 设备，可用 ANDROID_DEVICE=<设备ID> 指定（通过 flutter devices 查看）" >&2; exit 2)
+	$(FLUTTER) run -d $(ANDROID_DEVICE)
 
 run-windows: ## 运行 Windows 桌面端（需 Windows 主机）
 	$(FLUTTER) run -d windows

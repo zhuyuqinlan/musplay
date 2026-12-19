@@ -6,8 +6,9 @@ import '../../../../core/constants/bilibili_constants.dart';
 import '../../../../core/utils/error_message.dart';
 import '../../../../data/models/video_comment.dart';
 import '../../application/video_comments_controller.dart';
+import 'comment_message_text.dart';
 
-/// 歌曲详情页的 B 站评论区（只读浏览，不提供点赞 / 回复 / 输入）。
+/// 视频详情页 / 音频播放页的 B 站评论区（只读浏览，不提供点赞 / 回复 / 输入）。
 class VideoCommentsPanel extends ConsumerWidget {
   const VideoCommentsPanel({super.key, required this.aid});
 
@@ -19,7 +20,7 @@ class VideoCommentsPanel extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
 
     if (aid <= 0) {
-      return _CommentsSurface(
+      return const _CommentsSurface(
         child: _CommentsPlaceholder(
           icon: Icons.comment_outlined,
           title: '本地音频暂无 B 站评论',
@@ -37,32 +38,34 @@ class VideoCommentsPanel extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppTokens.space4,
-              AppTokens.space3,
               AppTokens.space4,
-              AppTokens.space2,
+              AppTokens.space4,
+              AppTokens.space3,
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.forum_outlined,
-                  size: 18,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: AppTokens.space2),
                 Text(
-                  'B 站评论区',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+                  '评论',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(width: AppTokens.space2),
+                if (total != null)
+                  Text(
+                    '共 $total 条',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                const Spacer(),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppTokens.space2,
-                    vertical: 2,
+                    vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest,
+                    color: colorScheme.surfaceContainerHigh,
                     borderRadius: BorderRadius.circular(AppTokens.radiusFull),
                   ),
                   child: Text(
@@ -72,14 +75,6 @@ class VideoCommentsPanel extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const Spacer(),
-                if (total != null)
-                  Text(
-                    '共 $total 条',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
               ],
             ),
           ),
@@ -115,9 +110,7 @@ class VideoCommentsPanel extends ConsumerWidget {
                     state.loadingMore ||
                     state.loadMoreError != null;
                 return ListView.builder(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppTokens.space2,
-                  ),
+                  padding: const EdgeInsets.only(bottom: AppTokens.space2),
                   itemCount: state.items.length + (showFooter ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index >= state.items.length) {
@@ -129,7 +122,12 @@ class VideoCommentsPanel extends ConsumerWidget {
                             .loadMore(),
                       );
                     }
-                    return _CommentTile(comment: state.items[index]);
+                    final isLast =
+                        index == state.items.length - 1 && !showFooter;
+                    return _CommentTile(
+                      comment: state.items[index],
+                      showDivider: !isLast,
+                    );
                   },
                 );
               },
@@ -230,110 +228,128 @@ class _CommentsPlaceholder extends StatelessWidget {
 }
 
 class _CommentTile extends StatelessWidget {
-  const _CommentTile({required this.comment});
+  const _CommentTile({required this.comment, required this.showDivider});
 
   final VideoComment comment;
+  final bool showDivider;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final message = comment.message.isEmpty ? '（无文字内容）' : comment.message;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppTokens.space4,
-        vertical: AppTokens.space3,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _CommentAvatar(url: comment.avatarUrl),
-          const SizedBox(width: AppTokens.space3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    final metaStyle = theme.textTheme.labelSmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.space4,
+            AppTokens.space3,
+            AppTokens.space4,
+            AppTokens.space3,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _CommentAvatar(url: comment.avatarUrl, size: 40),
+              const SizedBox(width: AppTokens.space3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        comment.author,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                    Text(
+                      comment.author,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    CommentMessageText(
+                      message: message,
+                      emotes: comment.emotes,
+                      style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+                    ),
+                    const SizedBox(height: AppTokens.space2),
+                    Row(
+                      children: [
+                        Text(
+                          _formatCommentTime(comment.createdAtSeconds),
+                          style: metaStyle,
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: AppTokens.space2),
-                    Text(
-                      _formatCommentTime(comment.createdAtSeconds),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppTokens.space1),
-                Text(
-                  message,
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
-                ),
-                const SizedBox(height: AppTokens.space2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.thumb_up_alt_outlined,
-                      size: 14,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${comment.likeCount}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (comment.replyCount > 0) ...[
-                      const SizedBox(width: AppTokens.space3),
-                      Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        size: 14,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '回复 ${comment.replyCount}',
-                        style: theme.textTheme.labelSmall?.copyWith(
+                        const Spacer(),
+                        Icon(
+                          Icons.thumb_up_alt_outlined,
+                          size: 15,
                           color: colorScheme.onSurfaceVariant,
                         ),
-                      ),
-                    ],
-                  ],
-                ),
-                if (comment.replies.isNotEmpty) ...[
-                  const SizedBox(height: AppTokens.space2),
-                  Container(
-                    padding: const EdgeInsets.all(AppTokens.space2),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < comment.replies.length; i++) ...[
-                          if (i > 0)
-                            const SizedBox(height: AppTokens.space2),
-                          _PreviewReply(comment: comment.replies[i]),
+                        const SizedBox(width: 4),
+                        Text('${comment.likeCount}', style: metaStyle),
+                        if (comment.replyCount > 0) ...[
+                          const SizedBox(width: AppTokens.space3),
+                          Icon(
+                            Icons.chat_bubble_outline_rounded,
+                            size: 14,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 4),
+                          Text('回复 ${comment.replyCount}', style: metaStyle),
                         ],
                       ],
                     ),
-                  ),
-                ],
-              ],
-            ),
+                    if (comment.replies.isNotEmpty) ...[
+                      const SizedBox(height: AppTokens.space2 + 2),
+                      _ReplyPreviewBox(replies: comment.replies),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
+        ),
+        if (showDivider)
+          Divider(
+            height: 1,
+            indent: AppTokens.space4 + 40 + AppTokens.space3,
+            endIndent: AppTokens.space4,
+            color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+      ],
+    );
+  }
+}
+
+class _ReplyPreviewBox extends StatelessWidget {
+  const _ReplyPreviewBox({required this.replies});
+
+  final List<VideoComment> replies;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.space3,
+        AppTokens.space2 + 2,
+        AppTokens.space3,
+        AppTokens.space2 + 2,
+      ),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < replies.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppTokens.space2 + 2),
+            _PreviewReply(comment: replies[i]),
+          ],
         ],
       ),
     );
@@ -349,22 +365,55 @@ class _PreviewReply extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    return Column(
+    final message = comment.message.isEmpty ? '（无文字内容）' : comment.message;
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          comment.author,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurfaceVariant,
+        _CommentAvatar(url: comment.avatarUrl, size: 22),
+        const SizedBox(width: AppTokens.space2),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      comment.author,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (comment.likeCount > 0) ...[
+                    const SizedBox(width: AppTokens.space2),
+                    Icon(
+                      Icons.thumb_up_alt_outlined,
+                      size: 12,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      '${comment.likeCount}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 2),
+              CommentMessageText(
+                message: message,
+                emotes: comment.emotes,
+                style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          comment.message.isEmpty ? '（无文字内容）' : comment.message,
-          style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
         ),
       ],
     );
@@ -372,9 +421,10 @@ class _PreviewReply extends StatelessWidget {
 }
 
 class _CommentAvatar extends StatelessWidget {
-  const _CommentAvatar({required this.url});
+  const _CommentAvatar({required this.url, required this.size});
 
   final String url;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -384,23 +434,32 @@ class _CommentAvatar extends StatelessWidget {
       alignment: Alignment.center,
       child: Icon(
         Icons.person_rounded,
-        size: 18,
+        size: size * 0.5,
         color: colorScheme.onSecondaryContainer,
       ),
     );
-    return ClipOval(
-      child: SizedBox(
-        width: 32,
-        height: 32,
-        child: url.isEmpty
-            ? fallback
-            : Image.network(
-                url,
-                fit: BoxFit.cover,
-                headers: BilibiliConstants.streamHeaders,
-                errorBuilder: (context, error, stackTrace) => fallback,
-              ),
+    return Container(
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+        ),
       ),
+      child: url.isEmpty
+          ? fallback
+          : Image.network(
+              url,
+              fit: BoxFit.cover,
+              headers: BilibiliConstants.streamHeaders,
+              errorBuilder: (context, error, stackTrace) => fallback,
+              loadingBuilder: (context, child, progress) {
+                if (progress == null) return child;
+                return Container(color: colorScheme.surfaceContainerHighest);
+              },
+            ),
     );
   }
 }
@@ -441,9 +500,15 @@ class _CommentsFooter extends StatelessWidget {
                     ),
                     const SizedBox(height: AppTokens.space1),
                   ],
-                  TextButton(
+                  TextButton.icon(
                     onPressed: onTap,
-                    child: Text(errorMessage == null ? '加载更多评论' : '重试'),
+                    icon: Icon(
+                      errorMessage == null
+                          ? Icons.expand_more_rounded
+                          : Icons.refresh_rounded,
+                      size: 18,
+                    ),
+                    label: Text(errorMessage == null ? '加载更多评论' : '重试'),
                   ),
                 ],
               ),
@@ -455,6 +520,11 @@ class _CommentsFooter extends StatelessWidget {
 String _formatCommentTime(int seconds) {
   if (seconds <= 0) return '';
   final date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  final diff = DateTime.now().difference(date);
+  if (diff.isNegative || diff.inSeconds < 60) return '刚刚';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}分钟前';
+  if (diff.inHours < 24) return '${diff.inHours}小时前';
+  if (diff.inDays < 30) return '${diff.inDays}天前';
   String two(int value) => value.toString().padLeft(2, '0');
   return '${date.year}-${two(date.month)}-${two(date.day)}';
 }

@@ -4,14 +4,6 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// 枚举顺序与 `StatefulShellRoute` 的 branch 顺序保持一致。
 enum AppDestination {
-  home(
-    label: '首页',
-    route: '/home',
-    icon: Icons.home_outlined,
-    selectedIcon: Icons.home_rounded,
-    summary: '快捷入口与使用提示',
-    primary: true,
-  ),
   search(
     label: '搜索',
     route: '/search',
@@ -34,7 +26,7 @@ enum AppDestination {
     icon: Icons.history_rounded,
     selectedIcon: Icons.history_rounded,
     summary: '最近播放与 Bilibili 观看历史',
-    primary: false,
+    primary: true,
   ),
   settings(
     label: '设置',
@@ -60,7 +52,7 @@ enum AppDestination {
   final IconData selectedIcon;
   final String summary;
 
-  /// 是否显示在移动端底部导航栏中，其余模块可从首页入口进入。
+  /// 是否显示导航入口（桌面侧边栏与移动端底部导航）。
   final bool primary;
 
   static List<AppDestination> get primaryDestinations => values

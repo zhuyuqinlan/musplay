@@ -12,6 +12,7 @@ import '../../../data/models/auth_state.dart';
 import '../../../data/models/cache_task.dart';
 import '../../../data/models/user_content.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../auth/presentation/login_page.dart';
 import '../../cache/application/cache_controller.dart';
 import '../../library/application/library_actions_controller.dart';
 import '../../library/presentation/library_widgets.dart';
@@ -74,7 +75,7 @@ class _BilibiliFavoritesViewState
             title: '登录后查看 Bilibili 收藏夹',
             message: '使用 Bilibili 账号登录后，可以浏览收藏夹内容并播放或加入队列。',
             actionLabel: '登录 Bilibili',
-            onAction: () => context.push('/login'),
+            onAction: () => openLogin(context),
           );
         }
         final async = ref.watch(favoritesControllerProvider);

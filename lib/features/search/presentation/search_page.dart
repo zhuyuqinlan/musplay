@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:go_router/go_router.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,9 +11,12 @@ import '../../../core/constants/bilibili_constants.dart';
 import '../../../core/utils/video_reference.dart';
 import '../../../core/widgets/page_scaffold.dart';
 import '../../../data/models/json_utils.dart';
+import '../../../data/models/search_suggestion.dart';
 import '../../../data/models/video_summary.dart';
 import '../application/search_controller.dart';
 import '../application/search_state.dart';
+import '../application/search_suggestion_controller.dart';
+import '../application/search_suggestion_state.dart';
 
 /// 视频搜索页：支持关键词搜索与 BV / AV 号直接解析。
 class SearchPage extends ConsumerStatefulWidget {
@@ -23,18 +29,30 @@ class SearchPage extends ConsumerStatefulWidget {
 class _SearchPageState extends ConsumerState<SearchPage> {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final FocusNode _focusNode = FocusNode();
+  int _activeIndex = -1;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _focusNode.addListener(_onFocusChange);
   }
 
   @override
   void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    _focusNode.dispose();
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (!mounted) return;
+    setState(() {
+      if (!_focusNode.hasFocus) _activeIndex = -1;
+    });
   }
 
   void _onScroll() {
@@ -45,10 +63,31 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
   }
 
-  void _submit() {
-    final text = _inputController.text.trim();
+  /// 仅展示与当前输入一致且非空的候选词。
+  List<SearchSuggestion> _suggestionsFor(SearchSuggestionState state) {
+    final query = _inputController.text.trim();
+    if (query.isEmpty) return const [];
+    if (state is SearchSuggestionLoaded && state.keyword == query) {
+      return state.suggestions;
+    }
+    return const [];
+  }
+
+  void _setInputText(String text) {
+    _inputController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  void _submitKeyword(String raw) {
+    final text = raw.trim();
     if (text.isEmpty) return;
     FocusScope.of(context).unfocus();
+    ref.read(searchSuggestionControllerProvider.notifier).clear();
+    setState(() {
+      _activeIndex = -1;
+    });
     final reference = parseVideoReference(text);
     if (reference != null) {
       context.push('/video/${reference.routeId}');
@@ -60,9 +99,74 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     ref.read(searchControllerProvider.notifier).search(text);
   }
 
+  void _submit() {
+    final suggestions = _suggestionsFor(
+      ref.read(searchSuggestionControllerProvider),
+    );
+    if (_activeIndex >= 0 && _activeIndex < suggestions.length) {
+      final keyword = suggestions[_activeIndex].value;
+      _setInputText(keyword);
+      _submitKeyword(keyword);
+      return;
+    }
+    _submitKeyword(_inputController.text);
+  }
+
+  void _selectSuggestion(SearchSuggestion suggestion) {
+    _setInputText(suggestion.value);
+    _submitKeyword(suggestion.value);
+  }
+
+  void _clearInput() {
+    _inputController.clear();
+    ref.read(searchSuggestionControllerProvider.notifier).clear();
+    setState(() {
+      _activeIndex = -1;
+    });
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final suggestions = _suggestionsFor(
+      ref.read(searchSuggestionControllerProvider),
+    );
+    if (suggestions.isEmpty) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      setState(() {
+        _activeIndex = (_activeIndex + 1) % suggestions.length;
+      });
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      setState(() {
+        _activeIndex = _activeIndex <= 0
+            ? suggestions.length - 1
+            : _activeIndex - 1;
+      });
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      FocusScope.of(context).unfocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(searchControllerProvider);
+    final suggestionState = ref.watch(searchSuggestionControllerProvider);
+    final suggestions = _suggestionsFor(suggestionState);
+    final showSuggestions = _focusNode.hasFocus && suggestions.isNotEmpty;
+    final activeIndex = _activeIndex >= 0 && _activeIndex < suggestions.length
+        ? _activeIndex
+        : -1;
+    final panelMaxHeight = math.min(
+      360.0,
+      math.max(160.0, MediaQuery.sizeOf(context).height * 0.45),
+    );
 
     return PageScaffold(
       title: '搜索',
@@ -70,54 +174,182 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SearchBar(
-                      controller: _inputController,
-                      hintText: '搜索视频，或输入 BV / AV 号',
-                      leading: const Icon(Icons.search_rounded),
-                      trailing: [
-                        if (_inputController.text.isNotEmpty)
-                          IconButton(
-                            tooltip: '清空',
-                            onPressed: () {
-                              _inputController.clear();
-                              setState(() {});
-                            },
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                      ],
-                      onSubmitted: (_) => _submit(),
-                      onChanged: (_) => setState(() {}),
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _handleKeyEvent,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SearchBar(
+                        controller: _inputController,
+                        focusNode: _focusNode,
+                        hintText: '搜索视频，或输入 BV / AV 号',
+                        leading: const Icon(Icons.search_rounded),
+                        trailing: [
+                          if (_inputController.text.isNotEmpty)
+                            IconButton(
+                              tooltip: '清空',
+                              onPressed: _clearInput,
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                        ],
+                        onSubmitted: (_) => _submit(),
+                        onChanged: (value) {
+                          setState(() {
+                            _activeIndex = -1;
+                          });
+                          ref
+                              .read(searchSuggestionControllerProvider.notifier)
+                              .updateQuery(value);
+                        },
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppTokens.space3),
-                  FilledButton(onPressed: _submit, child: const Text('搜索')),
-                ],
+                    const SizedBox(width: AppTokens.space3),
+                    FilledButton(onPressed: _submit, child: const Text('搜索')),
+                  ],
+                ),
               ),
             ),
           ),
-          const SizedBox(height: AppTokens.space5),
           Expanded(
-            child: switch (state) {
-              SearchIdle() => const _SearchHint(),
-              SearchLoading() => const _SearchSkeleton(),
-              SearchError(:final message) => _SearchErrorView(
-                message: message,
-                onRetry: () =>
-                    ref.read(searchControllerProvider.notifier).retry(),
-              ),
-              SearchLoaded() => _SearchResults(
-                state: state,
-                scrollController: _scrollController,
-              ),
-            },
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: AppTokens.space5),
+                    child: switch (state) {
+                      SearchIdle() => const _SearchHint(),
+                      SearchLoading() => const _SearchSkeleton(),
+                      SearchError(:final message) => _SearchErrorView(
+                        message: message,
+                        onRetry: () =>
+                            ref.read(searchControllerProvider.notifier).retry(),
+                      ),
+                      SearchLoaded() => _SearchResults(
+                        state: state,
+                        scrollController: _scrollController,
+                      ),
+                    },
+                  ),
+                ),
+                if (showSuggestions)
+                  Positioned(
+                    top: AppTokens.space1,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: _SuggestionPanel(
+                          suggestions: suggestions,
+                          activeIndex: activeIndex,
+                          maxHeight: panelMaxHeight,
+                          onSelect: _selectSuggestion,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Bilibili 官网风格搜索候选词下拉面板。
+class _SuggestionPanel extends StatelessWidget {
+  const _SuggestionPanel({
+    required this.suggestions,
+    required this.activeIndex,
+    required this.maxHeight,
+    required this.onSelect,
+  });
+
+  final List<SearchSuggestion> suggestions;
+  final int activeIndex;
+  final double maxHeight;
+  final ValueChanged<SearchSuggestion> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final appColors = context.appColors;
+
+    return Material(
+      color: colorScheme.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: ListView.builder(
+          padding: const EdgeInsets.symmetric(vertical: AppTokens.space1),
+          shrinkWrap: true,
+          itemCount: suggestions.length,
+          itemBuilder: (context, index) {
+            final suggestion = suggestions[index];
+            final active = index == activeIndex;
+            return Ink(
+              color: active
+                  ? colorScheme.surfaceContainerHigh
+                  : Colors.transparent,
+              child: InkWell(
+                onTap: () => onSelect(suggestion),
+                hoverColor: appColors.hover,
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space4,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.search_rounded,
+                          size: 18,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: AppTokens.space3),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              style: theme.textTheme.bodyMedium,
+                              children: [
+                                for (final segment in suggestion.segments)
+                                  TextSpan(
+                                    text: segment.text,
+                                    style: segment.highlighted
+                                        ? TextStyle(
+                                            color: colorScheme.primary,
+                                            fontWeight: FontWeight.w600,
+                                          )
+                                        : null,
+                                  ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }

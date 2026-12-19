@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app/layout/mini_player_controller.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../data/models/audio_stream.dart';
@@ -201,21 +200,27 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       index: 3,
       revealed: _revealed,
       child: Row(
-        mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          if (showSecondaryControls) ...[
-            PlayerShuffleButton(
-              shuffle: state.shuffle,
-              onPressed: binding.onToggleShuffle,
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (showSecondaryControls) ...[
+                  PlayerPlaybackModeSelector(
+                    shuffle: state.shuffle,
+                    repeat: binding.repeatMode,
+                    onChanged: binding.onPlaybackModeChanged,
+                  ),
+                  const SizedBox(width: AppTokens.space2),
+                ],
+                PlayerIconButton(
+                  tooltip: '上一首',
+                  icon: Icons.skip_previous_rounded,
+                  iconSize: 24,
+                  onPressed: binding.onPrevious,
+                ),
+              ],
             ),
-            const SizedBox(width: AppTokens.space2),
-          ],
-          PlayerIconButton(
-            tooltip: '上一首',
-            icon: Icons.skip_previous_rounded,
-            iconSize: 24,
-            onPressed: binding.onPrevious,
           ),
           const SizedBox(width: AppTokens.space3),
           PlayerPlayButton(
@@ -225,19 +230,28 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
             onPressed: binding.onTogglePlay,
           ),
           const SizedBox(width: AppTokens.space3),
-          PlayerIconButton(
-            tooltip: '下一首',
-            icon: Icons.skip_next_rounded,
-            iconSize: 24,
-            onPressed: binding.onNext,
-          ),
-          if (showSecondaryControls) ...[
-            const SizedBox(width: AppTokens.space2),
-            PlayerRepeatButton(
-              mode: binding.repeatMode,
-              onPressed: binding.onCycleRepeat,
+          Expanded(
+            child: Row(
+              children: [
+                PlayerIconButton(
+                  tooltip: '下一首',
+                  icon: Icons.skip_next_rounded,
+                  iconSize: 24,
+                  onPressed: binding.onNext,
+                ),
+                const SizedBox(width: AppTokens.space2),
+                IconButton(
+                  tooltip: '播放队列',
+                  onPressed: widget.onOpenQueue,
+                  icon: Badge(
+                    isLabelVisible: state.queue.isNotEmpty,
+                    label: Text('${state.queue.length}'),
+                    child: const Icon(Icons.queue_music_rounded),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -247,6 +261,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       revealed: _revealed,
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           PlayerVolumeControl(
             volume: state.volume,
@@ -259,12 +274,6 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
           PlayerSpeedButton(
             speed: state.speed,
             onChanged: binding.hasTrack ? binding.setSpeed : null,
-          ),
-          const SizedBox(width: AppTokens.space2),
-          TextButton.icon(
-            onPressed: widget.onOpenQueue,
-            icon: const Icon(Icons.queue_music_rounded, size: 20),
-            label: Text('队列 (${state.queue.length})'),
           ),
         ],
       ),
@@ -315,7 +324,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     return Scaffold(
       body: Stack(
         children: [
-          // 顶栏：左侧「收起」，桌面端右侧进入 Mini Player。
+          // 顶栏：左侧「收起」。
           Positioned(
             top: 0,
             left: 0,
@@ -332,22 +341,6 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               ),
             ),
           ),
-          if (!compact)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: IconButton(
-                  tooltip: '迷你播放器',
-                  onPressed: () {
-                    ref.read(miniPlayerEnabledProvider.notifier).toggle();
-                    widget.onClose();
-                  },
-                  icon: const Icon(Icons.picture_in_picture_alt_rounded),
-                ),
-              ),
-            ),
           Padding(
             padding: EdgeInsets.fromLTRB(
               pagePadding,

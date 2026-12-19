@@ -63,7 +63,7 @@ features/<feature>/
 └── presentation/   # 页面与组件
 ```
 
-阶段 1 已建立全部模块目录与路由；`home` 与 `settings` 为实际功能页，其余模块当前展示明确的阶段说明页，不包含虚假功能或无效按钮。
+阶段 1 已建立全部模块目录与路由；应用启动默认进入搜索页，不再提供首页 Tab；各功能页均展示明确的空态、错误态或占位说明，不包含虚假功能或无效按钮。
 
 ### platform/
 
@@ -83,8 +83,8 @@ features/<feature>/
 ## 路由与导航
 
 - 使用 GoRouter 的 `StatefulShellRoute.indexedStack`，每个导航目标对应一个 branch。
-- 导航目标统一定义在 `AppDestination` 枚举中，侧边栏、移动端底部导航与首页模块入口共用同一份数据。
-- 移动端底部导航显示 4 个主要目标（首页、搜索、收藏夹、设置），历史通过首页「更多入口」进入。
+- 导航目标统一定义在 `AppDestination` 枚举中，桌面侧边栏与移动端底部导航共用同一份数据。
+- 应用启动默认进入搜索页；桌面侧边栏与移动端底部导航均显示 4 个目标（搜索、收藏夹、历史、设置），不再提供首页 Tab。
 
 ## 阶段 2 网络与数据层实现（已落地）
 
@@ -100,7 +100,7 @@ features/<feature>/
 ### 数据层（`data/`）
 
 - `AuthApi` / `AuthRepository`：二维码申请与轮询、`nav` 登录态恢复、`refresh_token` 与 Cookie 安全存储、退出登录；`nav` 的 `-101` 在仓库内部转为 `AuthExpired`，不向外抛出。
-- `VideoApi` / `VideoRepository`：搜索（WBI + `buvid3`）、视频详情（`wbi/view`，失败时回退 `/x/web-interface/view`）、BV/AV 解析。
+- `VideoApi` / `VideoRepository`：搜索（WBI + `buvid3`）、搜索候选词（`s.search.bilibili.com/main/suggest`，`main_ver=v1`，解析 `result.tag[].name` 高亮片段）、视频详情（`wbi/view`，失败时回退 `/x/web-interface/view`）、BV/AV 解析。
 - `PlayUrlApi` / `AudioStreamRepository`：`player/wbi/playurl`（`fnval=4048`、`platform=pc`）解析 DASH 音频流，合并 `dash.audio`、`dash.dolby.audio`、`dash.flac.audio`，按音质优先级排序（30251 → 30250 → 30280 → 30232 → 30216，同 id 取高带宽）；流对象携带 `Referer` / `User-Agent` 请求头与候选地址（主地址 + backupUrl）；按 `(bvid, cid)` 内存缓存 110 分钟，支持 `forceRefresh`。
 - 阶段 2 不定义播放引擎接口或 `PlaybackController`；`PlayUrlResult` / `AudioStream` 作为阶段 3 播放引擎的纯数据输入。
 
@@ -109,6 +109,7 @@ features/<feature>/
 - `AuthController`（`AsyncNotifier<AuthState>`）：`AuthUnknown` / `AuthLoggedOut` / `AuthLoggedIn` / `AuthExpired` 密封状态。
 - `QrLoginController`（`Notifier` + autoDispose）：申请二维码、每 2 秒轮询、180 秒超时、扫码确认中间态、失败/过期/成功状态；页面销毁时取消轮询；登录成功后调用 `AuthController.refresh()`。
 - `SearchController`：搜索、分页加载与错误处理，不依赖登录态。
+- `SearchSuggestionController`：搜索框输入防抖 250ms 请求官网候选词接口，按输入代次丢弃过期响应，请求失败静默隐藏。
 - `videoDetailProvider`：按路由标识与分 P 获取视频详情及音频流。
 
 ## 播放器架构（阶段 3 已实现）
@@ -122,6 +123,7 @@ features/<feature>/
 | Windows | `just_audio` + `just_audio_media_kit`（media_kit / libmpv） | `audio_service` + `audio_service_win`（WinRT SMTC） |
 
 - 不使用 just_audio 的播放列表 / 引擎层 shuffle / gapless；每次只加载单个音频源，队列、循环、随机全部由 `PlaybackCoordinator` 控制，规避桌面后端差异。
+- 播放队列通过 `PlaybackQueueStore`（`SharedPreferencesPlaybackQueueStore`）持久化队列项、当前曲目、随机与循环模式，Android 与桌面端重启后自动恢复上次播放列表（保持暂停，不自动播放）。
 - 不使用 `StreamAudioSource`（media_kit 后端不支持）；使用 `AudioSource.uri` 并传入 `Referer` / `User-Agent`。
 - 桌面 libmpv 由应用自带：Linux 由 `linux/libmpv.cmake` 在构建时下载并校验 LGPL `libmpv-r29`，安装到 `bundle/lib/libmpv.so.2`；Windows 由 `media_kit_libs_windows_audio` 打包 `libmpv-2.dll`。运行时 `findBundledLibmpv()` 定位随包库并传给 `JustAudioMediaKit.ensureInitialized(libmpv: ...)`，不依赖系统安装 mpv / libmpv。
 - `main()` 中初始化顺序：注册 libmpv 许可证（`LicenseRegistry`）→ `JustAudioMediaKit.ensureInitialized(linux: true, windows: true, libmpv: findBundledLibmpv())` → `AudioSessionConfiguration.music()` → 创建协调器 → `AudioService.init(MusplayAudioHandler)`；桌面引擎初始化失败时记录错误并通过 `engineInitErrorProvider` 传入协调器，界面显示可读错误而不崩溃。
@@ -142,7 +144,8 @@ features/<feature>/
 - `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。
 - `features/player/application/player_providers.dart`：`playbackCoordinatorProvider`、`playerStateProvider`（StreamProvider 快照桥接，Riverpod 不保存第二份播放状态）、`resolvePlaybackStream`。
 - `features/player/application/video_comments_controller.dart`：当前曲目视频评论分页控制器（`videoCommentsProvider(aid)`，只读加载与加载更多，失败重试）。
-- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含播放顺序按钮与音质下拉框）、全屏播放页、只读评论区（`VideoCommentsPanel`）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。桌面歌曲详情页右侧展示评论区，点击侧边导航会收起详情页覆盖层。
+- `features/player/domain/comment_message.dart`：评论正文解析（`parseCommentMessage`），按 `content.emote` 映射切分自定义表情与文本，保留 Unicode Emoji 与未知方括号文本。
+- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含播放顺序按钮与音质下拉框）、全屏播放页、只读评论区（`VideoCommentsPanel` + `CommentMessageText`，渲染 B 站自定义表情图片与 Emoji）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。桌面歌曲详情页右侧展示评论区，点击侧边导航会收起详情页覆盖层。
 
 ### 测试策略
 
@@ -179,7 +182,7 @@ features/<feature>/
 ### 数据与仓库
 
 - `data/models/user_content.dart`：`FavoriteFolder` / `FavoriteVideo` / `FavoriteItemsPage`、`BilibiliHistoryItem` / `BilibiliHistoryPage`。
-- `data/models/video_comment.dart`：`VideoComment`（含楼中楼预览）与 `VideoCommentsPage`，供只读 B 站评论区展示。
+- `data/models/video_comment.dart`：`VideoComment`（含 `emotes` 内联表情映射与楼中楼预览）、`CommentEmote` 与 `VideoCommentsPage`，供只读 B 站评论区展示。
 - `data/services/video_api.dart`：搜索、视频详情与视频评论（`/x/v2/reply` 页码分页，只读）。
 - `data/services/user_content_api.dart`：收藏夹列表与分页内容、加入收藏夹（`/x/v3/fav/resource/deal`）、观看历史游标分页、UP 主空间投稿（WBI）；写接口通过 `BilibiliApiClient.postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF 参数。
 - `data/repositories/user_content_repository.dart`：用户内容仓库，供功能层 provider 注入。
@@ -193,7 +196,7 @@ features/<feature>/
 - `features/cache/application/cache_controller.dart`：缓存任务队列与状态机，支持播放时自动缓存（`onTrackStarted` → `autoCachePlayed` 写入所属收藏夹目录，播完前落盘）、手动缓存、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务、清理全部音频缓存与按 bvid / aid 查找已缓存本地曲目。
 - `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、加入队列、加入收藏夹、用收藏夹覆盖播放队列与缓存指定视频；播放时优先使用已缓存本地文件。
 - 登录态与收藏夹离线：`AuthRepository` 在成功校验后缓存用户资料，断网时回退为本地登录态；`FavoritesController` 联网成功时写入 `favorites.json`，断网时回退展示列表、缩略图引用与已缓存音频。
-- 登录面板支持二维码、密码与短信三种方式：`LoginFormController` 管理页签、表单提交与短信倒计时；密码登录通过 `core/network/bilibili_app_signer.dart`（App 签名）与 `core/utils/rsa_public_key.dart`（RSA PKCS#1 v1.5 加密密码）调用 App 登录接口；短信登录先申请 B 站极验参数，由 `platform/captcha_browser_solver.dart` 启动本地临时 HTTP 页并调用系统浏览器加载 B 站同款极验脚本，验证结果回传后再调用 Web 短信接口；客户端下载 / 注册 / 找回密码 / 用户协议 / 隐私政策等外部链接通过 `platform/external_url_launcher.dart` 打开；不实现第三方 SSO 登录。
+- 登录仅支持扫码：桌面端弹出扫码登录弹窗，移动端进入扫码登录页（`/login`）；密码 / 短信登录控制器已移除（数据层接口保留）；不实现第三方 SSO 登录。
 
 ### 功能页面
 
@@ -209,8 +212,7 @@ features/<feature>/
 - `platform/desktop/desktop_integration.dart`（仅 Linux / Windows 初始化）：
   - 窗口尺寸 / 位置记忆（`window.width/height/x/y`，防抖保存到 SharedPreferences）。
   - 系统托盘（`tray_manager`）与菜单：显示 / 隐藏窗口、播放 / 暂停、上一首、下一首、退出；关闭窗口默认最小化到托盘（可在设置页关闭），退出时真正关闭。
-  - Mini Player：切换为 420×200 置顶小窗口并恢复原窗口边界；由 `MiniPlayerController` 管理，外壳在桌面端渲染 `MiniPlayerView`。
-- 快捷键：`app.dart` 使用 `CallbackShortcuts`（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首、`Ctrl+Shift+M` Mini Player）。
+- 快捷键：`app.dart` 使用 `CallbackShortcuts`（`Ctrl+Space` 播放 / 暂停、`Ctrl+←/→` 上一首 / 下一首）。
 - 全局桌面快捷键（Linux / Windows）：
   - `platform/desktop/global_hotkey.dart`：`GlobalHotkeyAction`（播放 / 暂停、上一首、下一首）、`GlobalHotkeyChord`（物理键 + Ctrl/Alt/Shift/Super，校验、可读名称与 JSON 序列化）。
   - `platform/desktop/global_hotkey_registrar.dart`：`GlobalHotkeyRegistrar` 抽象与 `HotkeyManagerRegistrar`（`hotkey_manager` / `nativeapi`：Windows `RegisterHotKey`、Linux X11 `XGrabKey`、Linux Wayland `org.freedesktop.portal.GlobalShortcuts`）；同动作注册 / 注销串行执行，中文错误映射（取消、冲突、不支持、应用身份缺失等）。

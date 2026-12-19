@@ -11,6 +11,7 @@ import '../domain/playback_item.dart';
 import '../domain/player_state.dart';
 import '../infrastructure/just_audio_engine.dart';
 import '../infrastructure/shared_preferences_position_store.dart';
+import '../infrastructure/shared_preferences_queue_store.dart';
 import 'playback_coordinator.dart';
 import '../../../core/storage/preferences.dart';
 
@@ -73,6 +74,7 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
     resolveStream: (item, {forceRefresh = false}) =>
         resolvePlaybackStream(repository, item, forceRefresh: forceRefresh),
     positionStore: SharedPreferencesPlaybackPositionStore(preferences),
+    queueStore: SharedPreferencesPlaybackQueueStore(preferences),
     engineInitError: ref.watch(engineInitErrorProvider),
     onTrackStarted: (item) {
       unawaited(

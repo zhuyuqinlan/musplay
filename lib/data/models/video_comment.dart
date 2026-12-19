@@ -1,5 +1,22 @@
 import 'json_utils.dart';
 
+/// 评论内联表情（如 `[笑哭]`）。
+class CommentEmote {
+  const CommentEmote({required this.id, required this.text, required this.url});
+
+  final int id;
+  final String text;
+  final String url;
+
+  factory CommentEmote.fromJson(Map<String, dynamic> json) {
+    return CommentEmote(
+      id: asInt(json['id']),
+      text: asString(json['text']),
+      url: normalizeBilibiliUrl(asString(json['url'])),
+    );
+  }
+}
+
 /// 视频评论（只读浏览）。
 class VideoComment {
   const VideoComment({
@@ -11,6 +28,7 @@ class VideoComment {
     required this.likeCount,
     required this.createdAtSeconds,
     required this.replyCount,
+    this.emotes = const {},
     this.replies = const [],
   });
 
@@ -22,6 +40,9 @@ class VideoComment {
   final int likeCount;
   final int createdAtSeconds;
   final int replyCount;
+
+  /// 评论中使用的自定义表情，key 为 `[表情名]`。
+  final Map<String, CommentEmote> emotes;
 
   /// 接口返回的楼中楼预览（只解析一层，仅用于浏览展示）。
   final List<VideoComment> replies;
@@ -38,24 +59,31 @@ class VideoComment {
     final contentMap = content is Map
         ? Map<String, dynamic>.from(content)
         : const <String, dynamic>{};
+    final rawEmotes = contentMap['emote'];
+    final emotes = <String, CommentEmote>{};
+    if (rawEmotes is Map) {
+      for (final entry in rawEmotes.entries) {
+        final value = entry.value;
+        if (value is! Map) continue;
+        final emote = CommentEmote.fromJson(Map<String, dynamic>.from(value));
+        final code = emote.text.isNotEmpty ? emote.text : entry.key.toString();
+        if (code.isEmpty || emote.url.isEmpty) continue;
+        emotes[code] = emote;
+      }
+    }
     final rawReplies = json['replies'];
     final replies = <VideoComment>[];
     if (includeReplies && rawReplies is List) {
       for (final item in rawReplies) {
         if (item is Map) {
-          replies.add(
-            VideoComment.fromJson(Map<String, dynamic>.from(item)),
-          );
+          replies.add(VideoComment.fromJson(Map<String, dynamic>.from(item)));
         }
       }
     }
     return VideoComment(
       rpid: asInt(json['rpid']),
       mid: asInt(memberMap['mid'], fallback: asInt(json['mid'])),
-      author: asString(
-        memberMap['uname'],
-        fallback: '匿名用户',
-      ),
+      author: asString(memberMap['uname'], fallback: '匿名用户'),
       avatarUrl: normalizeBilibiliUrl(
         asString(memberMap['avatar'] ?? memberMap['face']),
       ),
@@ -63,6 +91,7 @@ class VideoComment {
       likeCount: asInt(json['like']),
       createdAtSeconds: asInt(json['ctime']),
       replyCount: asInt(json['rcount']),
+      emotes: Map.unmodifiable(emotes),
       replies: List.unmodifiable(replies),
     );
   }

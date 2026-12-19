@@ -147,9 +147,8 @@
 
 ### 已完成内容
 
-- 桌面集成：`platform/desktop/desktop_integration.dart`（窗口尺寸 / 位置记忆、系统托盘菜单、关闭到托盘、Mini Player 窗口切换）；仅在 Linux / Windows `main()` 中初始化，测试与移动端不触发。
-- Mini Player：`MiniPlayerController` + `MiniPlayerView`，全屏播放页右上角按钮或 `Ctrl+Shift+M` 切换。
-- 快捷键：`CallbackShortcuts` 绑定 `Ctrl+Space`、`Ctrl+←/→`、`Ctrl+Shift+M`。
+- 桌面集成：`platform/desktop/desktop_integration.dart`（窗口尺寸 / 位置记忆、系统托盘菜单、关闭到托盘）；仅在 Linux / Windows `main()` 中初始化，测试与移动端不触发。
+- 快捷键：`CallbackShortcuts` 绑定 `Ctrl+Space`、`Ctrl+←/→`。
 - 设置项：关闭到托盘开关，持久化到 SharedPreferences。
 - 品牌资源：`assets/icons/app_icon.png`、`app_icon_512.png`、`tray_icon.png`，更新 Windows `app_icon.ico` 与 Android 启动图标；新增 Android 通知图标矢量 `drawable/ic_stat_music.xml`。
 - Android 适配：Manifest 增加 `POST_NOTIFICATIONS`、`allowBackup=false`、`enableOnBackInvokedCallback=true`；`MainActivity` 请求通知权限；`android/app/build.gradle.kts` 支持 `android/key.properties` release 签名配置（缺省回退 debug 签名）；`AudioServiceConfig` 指定通知图标。
@@ -228,3 +227,19 @@
   - 安装 `com.zhuyuqinlan.musplay.desktop` 后，注册请求进入 KDE 桌面确认对话框并在进程退出时自动清理（未自动点击系统对话框完成最终按键确认）；
   - 显式 `GDK_BACKEND=x11` 下 X11 `XGrabKey` 注册与注销成功。
 - 验证：`flutter analyze` 无问题；`flutter test` 全部通过（103 个测试，新增全局快捷键模型 / 注册器错误映射、控制器持久化与启动注册、设置页录制 / 清除 / 非法按键 / 注册失败 / 重复组合键 widget 测试）；`flutter build linux --debug` 成功。未在本机验证：Windows `RegisterHotKey` 实际触发（需 Windows 主机）、KDE / GNOME 桌面确认对话框点击确认后的真实按键触发（需本机交互点击一次）。
+
+### 导航与搜索候选词调整（2026-12-19）
+
+- 移除首页 Tab 与 `HomePage`：`AppDestination` 仅保留搜索 / 收藏夹 / 历史 / 设置（`history` 改为 `primary`，移动端底栏保持 4 个入口）；路由初始位置改为 `/search`，桌面侧边栏默认选中搜索；登录页 / UP 主空间页无栈回退统一回 `/search`。
+- 搜索候选词：新增 `SearchSuggestion` 模型（解析官网 `result.tag[].name` 高亮片段）、`VideoApi.fetchSearchSuggestions` / `VideoRepository.searchSuggestions`（`https://s.search.bilibili.com/main/suggest`，`main_ver=v1`）、`SearchSuggestionController`（250ms 防抖、丢弃过期响应、失败静默隐藏）。
+- 搜索页新增官网同款候选词浮层：匹配片段 `primary` 高亮、`surfaceContainerLowest` 1px 描边无阴影、点击候选词直接搜索、↑/↓ 键盘选择 + Enter 搜索、Esc / 失焦 / 提交 / 清空收起；搜索提交与候选词请求互不阻塞。
+- 同步更新 `docs/architecture.md`、`docs/design.md`、`README.md` 与 `test/widget_test.dart`。
+- 验证：`flutter analyze` 无问题；`flutter test` 全部通过（109 个测试，新增候选词模型 / 接口 / 交互测试）。
+
+### 评论区表情渲染与样式美化（2026-12-19）
+
+- `data/models/video_comment.dart`：新增 `CommentEmote`，解析 `/x/v2/reply` 返回的 `content.emote` 映射（含楼中楼），规范化表情 URL 为 HTTPS。
+- 新增 `features/player/domain/comment_message.dart`：`parseCommentMessage` 按可用表情代码切分正文（较长代码优先），未知 `[xxx]` 保持文本，Unicode Emoji 原样保留。
+- 新增 `widgets/comment_message_text.dart`：`CommentMessageText` 将 B 站自定义表情渲染为行内 20px 图片（带加载占位、失败回退 `[表情名]` 与无障碍标签），正文使用 Emoji 字体回退列表（Noto Color Emoji / Segoe UI Emoji / Apple Color Emoji）。
+- 评论面板按 B 站样式重做：标题「评论」+「共 N 条」+「仅浏览」胶囊；40px 圆形头像、主色昵称、相对时间、右侧点赞 / 回复数；楼中楼预览使用 `surfaceContainerHigh` 圆角卡片与 22px 小头像；评论间缩进分割线；底部 `TextButton.icon` 加载更多 / 重试。
+- 验证：`flutter analyze` 无问题；`flutter test` 全部通过（新增表情解析 / 正文切分 / 表情图片渲染测试）。

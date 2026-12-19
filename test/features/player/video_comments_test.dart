@@ -37,8 +37,7 @@ class _FakeAdapter implements HttpClientAdapter {
 void main() {
   testWidgets('视频评论区只读展示评论、楼中楼预览并支持加载更多', (tester) async {
     final adapter = _FakeAdapter((options) {
-      final page =
-          int.tryParse('${options.queryParameters['pn'] ?? '1'}') ?? 1;
+      final page = int.tryParse('${options.queryParameters['pn'] ?? '1'}') ?? 1;
       if (page == 1) {
         return _json({
           'code': 0,
@@ -51,14 +50,34 @@ void main() {
                 'like': 12,
                 'rcount': 2,
                 'member': {'mid': 42, 'uname': '用户A', 'avatar': ''},
-                'content': {'message': '第一页评论'},
+                'content': {
+                  'message': '第一页评论 [笑哭] 😂',
+                  'emote': {
+                    '[笑哭]': {
+                      'id': 509,
+                      'text': '[笑哭]',
+                      'url':
+                          '//i0.hdslb.com/bfs/emote/'
+                          'c3043ba94babf824dea03ce500d0e73763bf4f40.png',
+                    },
+                  },
+                },
                 'replies': [
                   {
                     'rpid': 1002,
                     'ctime': 1700000100,
                     'like': 1,
                     'member': {'mid': 43, 'uname': '用户B'},
-                    'content': {'message': '楼中楼预览'},
+                    'content': {
+                      'message': '楼中楼预览 [doge]',
+                      'emote': {
+                        '[doge]': {
+                          'id': 100,
+                          'text': '[doge]',
+                          'url': '//i0.hdslb.com/bfs/emote/doge.png',
+                        },
+                      },
+                    },
                   },
                 ],
               },
@@ -109,12 +128,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('B 站评论区'), findsOneWidget);
+    expect(find.text('评论'), findsOneWidget);
     expect(find.text('仅浏览'), findsOneWidget);
     expect(find.text('共 21 条'), findsOneWidget);
     expect(find.text('用户A'), findsOneWidget);
-    expect(find.text('第一页评论'), findsOneWidget);
-    expect(find.text('楼中楼预览'), findsOneWidget);
+    expect(find.textContaining('第一页评论'), findsOneWidget);
+    expect(find.textContaining('😂'), findsOneWidget);
+    expect(find.textContaining('楼中楼预览'), findsOneWidget);
+    expect(_bilibiliEmoteImages(tester), hasLength(2));
     expect(find.text('加载更多评论'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
@@ -125,4 +146,12 @@ void main() {
     expect(find.text('第二页评论'), findsOneWidget);
     expect(find.text('加载更多评论'), findsNothing);
   });
+}
+
+List<Image> _bilibiliEmoteImages(WidgetTester tester) {
+  return tester.widgetList<Image>(find.byType(Image)).where((widget) {
+    ImageProvider provider = widget.image;
+    if (provider is ResizeImage) provider = provider.imageProvider;
+    return provider is NetworkImage && provider.url.contains('/bfs/emote/');
+  }).toList();
 }

@@ -5,13 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/constants/bilibili_constants.dart';
 import '../../../core/utils/error_message.dart';
+import '../../../data/models/auth_state.dart';
 import '../../../data/models/audio_stream.dart';
 import '../../../data/models/json_utils.dart';
 import '../../../data/models/video_detail.dart';
 import '../../../data/models/video_detail_bundle.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../favorites/presentation/add_to_favorites_dialog.dart';
 import '../../player/application/player_providers.dart';
 import '../../player/domain/playback_item.dart';
+import '../../player/presentation/widgets/video_comments_panel.dart';
 import '../application/video_detail_providers.dart';
 
 /// 视频详情与可用音频流页面。
@@ -66,6 +69,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
   Widget build(BuildContext context) {
     final query = VideoDetailQuery(widget.routeId, page: widget.page);
     final async = ref.watch(videoDetailProvider(query));
+    final loggedIn = ref.watch(authControllerProvider).value is AuthLoggedIn;
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -114,7 +118,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
             page: widget.page,
             bestStream: bestStream,
             busy: _busy,
-            onAddToFavorites: () => _addToFavorites(bundle),
+            onAddToFavorites: loggedIn ? () => _addToFavorites(bundle) : null,
             onPlayNow: bestStream == null
                 ? null
                 : () => _playNow(bundle, bestStream),
@@ -237,17 +241,20 @@ class _DetailBody extends StatelessWidget {
                 },
               ),
               const SizedBox(height: AppTokens.space5),
-              Wrap(
-                spacing: AppTokens.space2,
-                runSpacing: AppTokens.space2,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: onAddToFavorites,
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                    label: const Text('加入收藏夹'),
-                  ),
-                ],
-              ),
+              if (onAddToFavorites != null) ...[
+                Wrap(
+                  spacing: AppTokens.space2,
+                  runSpacing: AppTokens.space2,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onAddToFavorites,
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                      label: const Text('加入收藏夹'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppTokens.space8),
+              ],
               if (detail.pages.length > 1) ...[
                 const SizedBox(height: AppTokens.space8),
                 _SectionTitle(
@@ -320,6 +327,11 @@ class _DetailBody extends StatelessWidget {
                 ),
               ] else
                 const _EmptyStreamsCard(),
+              const SizedBox(height: AppTokens.space8),
+              SizedBox(
+                height: 420,
+                child: VideoCommentsPanel(aid: detail.aid),
+              ),
             ],
           ),
         ),

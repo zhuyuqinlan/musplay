@@ -60,6 +60,7 @@ class _QueuePanelBodyState extends ConsumerState<QueuePanelBody> {
   }
 
   void _ensureCurrentVisible() {
+    if (!mounted) return;
     final state = ref.read(playbackCoordinatorProvider).state;
     final item = state.currentItem;
     final key = item == null ? null : _itemKeys[item.id];
@@ -98,8 +99,8 @@ class _QueuePanelBodyState extends ConsumerState<QueuePanelBody> {
                 ),
               ),
               TextButton(
-                // 队列 ≤ 1 时禁用（无可移除的后续曲目）。
-                onPressed: state.queue.length <= 1
+                // 队列为空时禁用；只有一首时也允许清空。
+                onPressed: state.queue.isEmpty
                     ? null
                     : () {
                         binding.clearQueue();

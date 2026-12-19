@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musplay/app/app.dart';
@@ -203,7 +203,9 @@ void main() {
     expect(adapter.paths, contains('/x/player/wbi/playurl'));
   });
 
-  testWidgets('设置页进入扫码登录页并展示二维码', (tester) async {
+  testWidgets('设置页进入扫码登录并展示二维码弹窗', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     _setDesktopSize(tester);
     final adapter = _FakeAdapter((options) {
       final path = options.uri.path;
@@ -244,15 +246,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('扫码登录'), findsOneWidget);
-    expect(find.text('密码登录'), findsWidgets);
-    expect(find.text('短信登录'), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('扫码登录'),
+      ),
+      findsOneWidget,
+    );
     expect(find.byType(QrImageView), findsOneWidget);
+    expect(find.text('密码登录'), findsNothing);
+    expect(find.text('短信登录'), findsNothing);
 
     await tester.tap(find.byTooltip('关闭'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(Dialog), findsNothing);
     expect(find.byType(QrImageView), findsNothing);
-    expect(find.text('密码登录'), findsNothing);
   });
 }

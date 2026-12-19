@@ -63,7 +63,7 @@
   - 合规方式：libmpv 作为独立动态库（`bundle/lib/libmpv.so.2`）加载，用户可替换为自行构建的版本；源码获取方式见 `third_party/libmpv/README.txt`（包含上游源码地址与 SHA-256 固定信息）。Musplay 原创代码保持 MIT License。
 - **libmpv（Windows，已随应用分发）**：与 Linux 使用同一 `libmpv-r29`（LGPL-3.0-or-later，mpv 0.42.0 / FFmpeg 9.0.3），由 `windows/libmpv.cmake` 按架构下载并校验 SHA-256，替换 `media_kit_libs_windows_audio` 自带的旧版 x64 库；LGPL 文本与源码信息随应用资源 `third_party/libmpv/` 分发。
 - `audio_service_mpris`（Linux MPRIS）与 `audio_service_win`（Windows SMTC）为社区维护的 `audio_service` 平台实现，均为 MIT 许可证；Windows 构建与 SMTC 行为需在 Windows 主机实测。
-- `window_manager`（MIT）与 `tray_manager`（MIT）基于 `nativeapi`（MIT）/ `nativeapi_flutter`（MIT）绑定系统窗口与托盘；Linux 构建需要 GTK 3、X11、Xi 开发包，桌面端用于窗口尺寸记忆、系统托盘与 Mini Player。
+- `window_manager`（MIT）与 `tray_manager`（MIT）基于 `nativeapi`（MIT）/ `nativeapi_flutter`（MIT）绑定系统窗口与托盘；Linux 构建需要 GTK 3、X11、Xi 开发包，桌面端用于窗口尺寸记忆与系统托盘。
 - `hotkey_manager`（MIT）基于 `nativeapi`（MIT）：Windows 使用 `RegisterHotKey`，Linux X11 使用 `XGrabKey`，Linux Wayland 使用标准的 `org.freedesktop.portal.GlobalShortcuts` 桌面门户（不依赖 X11 专用方案）；KDE Plasma 5.27+ / GNOME 48+ / Hyprland 等提供该 Portal 的环境可用，缺少 Portal 的 Wayland 合成器会返回明确的不支持提示（可改用 X11 会话或桌面自带快捷键配置）。未沙箱应用的 app_id 为 `com.zhuyuqinlan.musplay`，DEB / RPM 额外安装隐藏的 `/usr/share/applications/com.zhuyuqinlan.musplay.desktop`（`NoDisplay=true`）用于门户身份识别，AppImage 内桌面入口使用同名反向域文件名；`.desktop` 的 `Exec=musplay` 指向安装后的可执行文件。
 - `path_provider`（BSD-3-Clause）用于应用数据与离线音频缓存目录。
 - 不引入任何 PolyForm Noncommercial License 或其他非商业许可证下的代码（包括参考项目 Biu 的代码）。

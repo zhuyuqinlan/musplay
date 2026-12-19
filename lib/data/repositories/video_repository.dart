@@ -2,6 +2,7 @@ import '../../core/utils/video_reference.dart';
 import '../models/video_comment.dart';
 import '../models/video_detail.dart';
 import '../models/video_detail_bundle.dart';
+import '../models/search_suggestion.dart';
 import '../models/video_search_result.dart';
 import '../services/video_api.dart';
 import 'audio_stream_repository.dart';
@@ -16,6 +17,9 @@ class VideoRepository {
   Future<VideoSearchResult> searchVideos(String keyword, {int page = 1}) =>
       videoApi.searchVideos(keyword, page: page);
 
+  Future<List<SearchSuggestion>> searchSuggestions(String keyword) =>
+      videoApi.fetchSearchSuggestions(keyword);
+
   Future<VideoDetail> getVideoDetail({String? bvid, int? aid}) =>
       videoApi.fetchVideoDetail(bvid: bvid, aid: aid);
 
@@ -23,11 +27,7 @@ class VideoRepository {
     required int aid,
     int page = 1,
     int pageSize = 20,
-  }) => videoApi.fetchVideoComments(
-    aid: aid,
-    page: page,
-    pageSize: pageSize,
-  );
+  }) => videoApi.fetchVideoComments(aid: aid, page: page, pageSize: pageSize);
 
   Future<VideoDetailBundle> getVideoDetailBundle(
     VideoReference reference, {
