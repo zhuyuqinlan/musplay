@@ -6,14 +6,12 @@ import '../../../app/theme/app_tokens.dart';
 import '../../../core/constants/bilibili_constants.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../data/models/auth_state.dart';
-import '../../../data/models/audio_stream.dart';
 import '../../../data/models/json_utils.dart';
 import '../../../data/models/video_detail.dart';
 import '../../../data/models/video_detail_bundle.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../favorites/presentation/add_to_favorites_dialog.dart';
-import '../../player/application/player_providers.dart';
-import '../../player/domain/playback_item.dart';
+import '../../library/application/library_actions_controller.dart';
 import '../../player/presentation/widgets/video_comments_panel.dart';
 import '../application/video_detail_providers.dart';
 
@@ -31,33 +29,30 @@ class VideoDetailPage extends ConsumerStatefulWidget {
 class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
   bool _busy = false;
 
-  Future<void> _playNow(VideoDetailBundle bundle, AudioStream stream) async {
+  Future<void> _perform(
+    Future<ActionResult> Function(LibraryActions) action,
+  ) async {
     if (_busy) return;
     setState(() => _busy = true);
-    final coordinator = ref.read(playbackCoordinatorProvider);
-    final item = PlaybackItem.fromVideoDetail(
-      detail: bundle.detail,
-      selectedStream: stream,
-      cid: bundle.selectedCid,
-    );
-    await coordinator.playItem(item);
-    if (!mounted) return;
-    setState(() => _busy = false);
+    try {
+      await action(ref.read(libraryActionsProvider));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  Future<void> _addToQueue(VideoDetailBundle bundle, AudioStream stream) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final coordinator = ref.read(playbackCoordinatorProvider);
-    final item = PlaybackItem.fromVideoDetail(
-      detail: bundle.detail,
-      selectedStream: stream,
-      cid: bundle.selectedCid,
-    );
-    await coordinator.addToQueue(item);
-    if (!mounted) return;
-    setState(() => _busy = false);
-  }
+  Future<void> _playNow(VideoDetailBundle bundle) => _perform(
+    (actions) => actions.playDetailBundle(bundle, page: widget.page),
+  );
+
+  Future<void> _addToQueue(VideoDetailBundle bundle) => _perform(
+    (actions) => actions.enqueueDetailBundle(bundle, page: widget.page),
+  );
+
+  Future<void> _playNext(VideoDetailBundle bundle) => _perform(
+    (actions) =>
+        actions.enqueueDetailBundle(bundle, page: widget.page, playNext: true),
+  );
 
   Future<void> _addToFavorites(VideoDetailBundle bundle) async {
     final aid = bundle.detail.aid;
@@ -111,20 +106,17 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
           onRetry: () => ref.invalidate(videoDetailProvider(query)),
         ),
         data: (bundle) {
-          final bestStream = bundle.playUrl.bestAudio;
+          final hasStreams = bundle.playUrl.bestAudio != null;
           return _DetailBody(
             bundle: bundle,
             routeId: widget.routeId,
             page: widget.page,
-            bestStream: bestStream,
+            hasStreams: hasStreams,
             busy: _busy,
             onAddToFavorites: loggedIn ? () => _addToFavorites(bundle) : null,
-            onPlayNow: bestStream == null
-                ? null
-                : () => _playNow(bundle, bestStream),
-            onAddToQueue: bestStream == null
-                ? null
-                : () => _addToQueue(bundle, bestStream),
+            onPlayNow: hasStreams ? () => _playNow(bundle) : null,
+            onAddToQueue: hasStreams ? () => _addToQueue(bundle) : null,
+            onPlayNext: hasStreams ? () => _playNext(bundle) : null,
           );
         },
       ),
@@ -189,27 +181,28 @@ class _DetailBody extends StatelessWidget {
     required this.bundle,
     required this.routeId,
     required this.page,
-    required this.bestStream,
+    required this.hasStreams,
     required this.busy,
     this.onAddToFavorites,
     this.onPlayNow,
     this.onAddToQueue,
+    this.onPlayNext,
   });
 
   final VideoDetailBundle bundle;
   final String routeId;
   final int? page;
-  final AudioStream? bestStream;
+  final bool hasStreams;
   final bool busy;
   final VoidCallback? onAddToFavorites;
   final VoidCallback? onPlayNow;
   final VoidCallback? onAddToQueue;
+  final VoidCallback? onPlayNext;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final detail = bundle.detail;
-    final hasStreams = bestStream != null;
 
     return Center(
       child: ConstrainedBox(
@@ -292,10 +285,10 @@ class _DetailBody extends StatelessWidget {
               const SizedBox(height: AppTokens.space8),
               if (hasStreams) ...[
                 _AudioSectionHeader(
-                  qualityLabel: bestStream!.qualityLabel,
                   busy: busy,
                   onPlayNow: onPlayNow,
                   onAddToQueue: onAddToQueue,
+                  onPlayNext: onPlayNext,
                 ),
                 const SizedBox(height: 14),
                 Container(
@@ -315,7 +308,7 @@ class _DetailBody extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '默认选择最佳音质，播放后可在底部播放栏切换音质（移动端在播放页切换）。音频流地址有效期约 2 小时，过期后会自动重新解析。',
+                          '默认使用最佳音质。音频流地址有效期约 2 小时，过期后会自动重新解析。',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                             height: 1.5,
@@ -328,10 +321,7 @@ class _DetailBody extends StatelessWidget {
               ] else
                 const _EmptyStreamsCard(),
               const SizedBox(height: AppTokens.space8),
-              SizedBox(
-                height: 420,
-                child: VideoCommentsPanel(aid: detail.aid),
-              ),
+              SizedBox(height: 420, child: VideoCommentsPanel(aid: detail.aid)),
             ],
           ),
         ),
@@ -588,16 +578,16 @@ class _SectionTitle extends StatelessWidget {
 
 class _AudioSectionHeader extends StatelessWidget {
   const _AudioSectionHeader({
-    required this.qualityLabel,
     required this.busy,
     this.onPlayNow,
     this.onAddToQueue,
+    this.onPlayNext,
   });
 
-  final String qualityLabel;
   final bool busy;
   final VoidCallback? onPlayNow;
   final VoidCallback? onAddToQueue;
+  final VoidCallback? onPlayNext;
 
   @override
   Widget build(BuildContext context) {
@@ -615,7 +605,7 @@ class _AudioSectionHeader extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         Text(
-          '默认选择最佳音质 · $qualityLabel',
+          '默认使用最佳音质播放',
           style: theme.textTheme.bodySmall?.copyWith(
             color: colorScheme.onSurfaceVariant,
           ),
@@ -628,6 +618,11 @@ class _AudioSectionHeader extends StatelessWidget {
       runSpacing: AppTokens.space2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        OutlinedButton.icon(
+          onPressed: busy ? null : onPlayNext,
+          icon: const Icon(Icons.skip_next_rounded, size: 18),
+          label: const Text('下一首播放'),
+        ),
         OutlinedButton.icon(
           onPressed: busy ? null : onAddToQueue,
           icon: const Icon(Icons.playlist_add_rounded, size: 18),

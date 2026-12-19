@@ -11,6 +11,7 @@ import 'package:musplay/core/network/network_providers.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
+import 'package:musplay/features/player/domain/audio_engine.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
 import 'package:musplay/features/player/domain/player_state.dart';
 import 'package:musplay/features/player/presentation/now_playing_page.dart';
@@ -62,7 +63,6 @@ PlaybackItem _item(String id, String title) => PlaybackItem(
   aid: 1,
   cid: 2,
   duration: const Duration(seconds: 200),
-  preferredQualityLabel: '192K',
 );
 
 Future<ProviderContainer> _pumpShell(
@@ -108,7 +108,7 @@ Future<ProviderContainer> _pumpShell(
 }
 
 void main() {
-  testWidgets('桌面端播放栏接入真实状态并可打开全屏页与队列', (tester) async {
+  testWidgets('桌面端播放栏接入真实状态与队列，不打开全屏歌曲详情页', (tester) async {
     final container = await _pumpShell(
       tester,
       const Size(1280, 800),
@@ -146,13 +146,10 @@ void main() {
       matching: find.text('第一首'),
     );
     await tester.tap(tileFinder.first);
-    // playAt 会恢复播放，音柱重新开始循环动画，用固定时长 pump
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(coordinator.state.currentItem?.id, 'a');
 
-    // 队列 ≤ 1 时禁用清空
-    expect(find.widgetWithText(TextButton, '清空'), findsOneWidget);
     await tester.tap(
       find.descendant(
         of: find.byType(QueuePanelBody),
@@ -168,7 +165,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(QueuePanelBody), findsNothing);
 
-    // 点击播放栏封面/标题打开全屏播放页（当前为第二首）
+    // 桌面端不再打开全屏歌曲详情页：点击标题无响应
     await tester.tap(
       find.descendant(
         of: find.byType(PlayerBar).first,
@@ -177,24 +174,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.byType(NowPlayingView), findsOneWidget);
-
-    // 全屏页：桌面端播放控制已移到播放栏，详情页展示只读评论区
-    expect(find.text('评论'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(NowPlayingView),
-        matching: find.byType(PlayerQualitySelector),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(NowPlayingView),
-        matching: find.byType(PlayerPlaybackModeSelector),
-      ),
-      findsNothing,
-    );
+    expect(find.byType(NowPlayingView), findsNothing);
+    expect(find.byTooltip('选择音质'), findsNothing);
     expect(
       find.descendant(
         of: find.byType(PlayerBar),
@@ -224,12 +205,6 @@ void main() {
     expect(coordinator.state.shuffle, isFalse);
     expect(coordinator.state.repeatMode, PlaybackRepeatMode.off);
     expect(find.byTooltip('顺序播放'), findsOneWidget);
-
-    // 关闭全屏页
-    await tester.tap(find.byTooltip('收起'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(NowPlayingView), findsNothing);
   });
 
   testWidgets('移动端全屏播放页合并随机与循环为单一播放顺序按钮', (tester) async {
@@ -334,7 +309,7 @@ void main() {
     expect(coordinator.state.position.inMilliseconds, closeTo(150000, 2000));
   });
 
-  testWidgets('点击侧边栏 tab 会收起歌曲详情页并跳转', (tester) async {
+  testWidgets('点击侧边栏 tab 会收起队列面板并跳转', (tester) async {
     final container = await _pumpShell(
       tester,
       const Size(1280, 800),
@@ -345,19 +320,16 @@ void main() {
       isNotNull,
     );
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(PlayerBar).first,
-        matching: find.text('第一首'),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(find.byType(NowPlayingView), findsOneWidget);
+    // 暂停后再打开队列面板，避免音柱循环动画阻塞 pumpAndSettle。
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('播放队列'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QueuePanelBody), findsOneWidget);
 
     await tester.tap(find.text('搜索').first);
     await tester.pumpAndSettle();
-    expect(find.byType(NowPlayingView), findsNothing);
+    expect(find.byType(QueuePanelBody), findsNothing);
     expect(find.text('搜索 Bilibili 视频'), findsOneWidget);
   });
 
@@ -410,7 +382,7 @@ void main() {
     expect(find.byType(QueuePanelBody), findsNothing);
   });
 
-  testWidgets('播放错误时显示可读文案，全屏页提供重试', (tester) async {
+  testWidgets('桌面播放错误时在播放栏显示文案并可重试', (tester) async {
     final engine = FakeAudioEngine(
       failingUrls: const {'https://cdn.example/test.m4s'},
     );
@@ -421,26 +393,66 @@ void main() {
       engine: engine,
     );
 
-    // 错误态：标题仍显示，并在全屏页提供重试
+    // 错误态：标题仍显示，播放栏提供重试按钮；不弹出 SnackBar
     expect(container.read(playbackCoordinatorProvider).state.hasError, isTrue);
     expect(find.text('坏曲目'), findsWidgets);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(PlayerBar).first,
-        matching: find.text('坏曲目'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    // 不再弹出 SnackBar 提示，全屏页仍可正常打开并显示错误态
     expect(find.byType(SnackBar), findsNothing);
-    expect(find.text('重试'), findsOneWidget);
+    expect(find.byType(NowPlayingView), findsNothing);
+    expect(find.byTooltip('重试'), findsOneWidget);
 
     // 重试调用 coordinator.retry()（会再次尝试加载）
     final before = engine.loadedUrls.length;
-    await tester.tap(find.text('重试'));
+    await tester.tap(find.byTooltip('重试'));
     await tester.pumpAndSettle();
     expect(engine.loadedUrls.length, greaterThan(before));
     // 重试后仍失败：保持错误态，可继续重试
-    expect(find.text('重试'), findsOneWidget);
+    expect(find.byTooltip('重试'), findsOneWidget);
+  });
+
+  testWidgets('播放进度更新不会把队列列表拉回当前曲目', (tester) async {
+    final engine = FakeAudioEngine();
+    final queue = [for (var i = 0; i < 30; i++) _item('$i', '队列曲目 $i')];
+    await _pumpShell(
+      tester,
+      const Size(1280, 800),
+      queue: queue,
+      engine: engine,
+    );
+
+    // 暂停后打开队列，避免音柱循环动画阻塞 pumpAndSettle。
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('播放队列'));
+    await tester.pumpAndSettle();
+
+    final listFinder = find.descendant(
+      of: find.byType(QueuePanelBody),
+      matching: find.byType(ListView),
+    );
+    await tester.drag(listFinder, const Offset(0, -150));
+    await tester.pumpAndSettle();
+
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(QueuePanelBody),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    final offsetBefore = scrollable.position.pixels;
+    expect(offsetBefore, greaterThan(0));
+
+    // 播放进度更新（当前曲目未变化）不应触发自动滚动。
+    engine.emit(
+      const AudioEngineState(
+        status: AudioEngineStatus.ready,
+        playing: false,
+        position: Duration(seconds: 12),
+        duration: Duration(seconds: 200),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(scrollable.position.pixels, closeTo(offsetBefore, 0.5));
   });
 }

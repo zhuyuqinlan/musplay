@@ -153,17 +153,7 @@ class PlaybackCoordinator {
   // ---------------------------------------------------------------------------
 
   /// 用单个曲目替换队列并立即播放。
-  Future<void> playItem(PlaybackItem item) async {
-    await _saveCurrentPosition();
-    _items
-      ..clear()
-      ..add(item);
-    _currentIndex = 0;
-    _consecutiveFailures = 0;
-    _rebuildOrder();
-    await _persistQueue();
-    await _loadCurrent();
-  }
+  Future<void> playItem(PlaybackItem item) => playQueue([item]);
 
   /// 用一组曲目替换队列并从 [startIndex] 开始播放。
   Future<void> playQueue(List<PlaybackItem> items, {int startIndex = 0}) async {
@@ -179,45 +169,28 @@ class PlaybackCoordinator {
     await _loadCurrent();
   }
 
-  /// 切换当前曲目的音质偏好并保持播放进度与播放状态。
-  Future<void> setPreferredStream(AudioStream stream) async {
-    final item = currentItem;
-    if (item == null || item.isLocal) return;
-    if (item.preferredStreamId == stream.id &&
-        item.preferredSource == stream.source &&
-        item.preferredQualityLabel == stream.qualityLabel) {
-      return;
-    }
-    final completed = _status == PlayerStatus.completed;
-    final resumeAt = completed ? Duration.zero : _position;
-    final autoPlay =
-        completed || state.isPlaying || _status == PlayerStatus.loading;
-    _items[_currentIndex] = item.withPreferredStream(stream);
-    _consecutiveFailures = 0;
-    await _persistQueue();
-    _emit();
-    await _loadCurrent(startPosition: resumeAt, autoPlay: autoPlay);
-  }
-
-  /// 用解析到的实际音频流更新当前队列项的音质偏好（仅影响队列展示与重试）。
-  void _syncResolvedStream(PlaybackItem item, AudioStream stream) {
-    if (item.isLocal || item.id != currentItem?.id) return;
-    final index = _currentIndex;
-    if (index < 0 || index >= _items.length) return;
-    final current = _items[index];
-    if (current.preferredStreamId == stream.id &&
-        current.preferredSource == stream.source &&
-        current.preferredQualityLabel == stream.qualityLabel) {
-      return;
-    }
-    _items[index] = current.withPreferredStream(stream);
-    unawaited(_persistQueue());
-    _emit();
-  }
-
-  /// 加入队列；返回 false 表示队列中已存在同一曲目。
+  /// 加入队列；返回 false 表示曲目已在队列中且无需调整。
+  ///
+  /// [playNext] 为 true 时将曲目放在当前曲目之后（若已在队列中会先移动到该位置）。
   Future<bool> addToQueue(PlaybackItem item, {bool playNext = false}) async {
-    if (_items.any((existing) => existing.id == item.id)) return false;
+    final existingIndex = _items.indexWhere(
+      (existing) => existing.id == item.id,
+    );
+    if (existingIndex >= 0) {
+      if (!playNext || existingIndex == _currentIndex) return false;
+      final removedOrderPos = _shuffle ? _order.indexOf(existingIndex) : -1;
+      _items.removeAt(existingIndex);
+      if (existingIndex < _currentIndex) _currentIndex--;
+      if (_shuffle) {
+        _order.removeWhere((index) => index == existingIndex);
+        for (var i = 0; i < _order.length; i++) {
+          if (_order[i] > existingIndex) _order[i]--;
+        }
+        if (removedOrderPos >= 0 && removedOrderPos < _orderPosition) {
+          _orderPosition--;
+        }
+      }
+    }
     if (_items.isEmpty || _currentIndex < 0) {
       _items.add(item);
       _currentIndex = 0;
@@ -230,7 +203,19 @@ class PlaybackCoordinator {
     final insertIndex = playNext ? _currentIndex + 1 : _items.length;
     _items.insert(insertIndex, item);
     if (insertIndex <= _currentIndex) _currentIndex++;
-    _rebuildOrder();
+    if (_shuffle) {
+      for (var i = 0; i < _order.length; i++) {
+        if (_order[i] >= insertIndex) _order[i]++;
+      }
+      if (playNext) {
+        final orderPos = (_orderPosition + 1).clamp(0, _order.length);
+        _order.insert(orderPos, insertIndex);
+      } else {
+        _order.add(insertIndex);
+      }
+    } else {
+      _rebuildOrder();
+    }
     await _persistQueue();
     _emit();
     return true;
@@ -241,6 +226,7 @@ class PlaybackCoordinator {
     final wasCurrent = index == _currentIndex;
     final wasPlaying = state.isPlaying;
     if (wasCurrent) await _saveCurrentPosition();
+    final removedOrderPos = _shuffle ? _order.indexOf(index) : -1;
     _items.removeAt(index);
     if (_items.isEmpty) {
       _currentIndex = -1;
@@ -258,17 +244,39 @@ class PlaybackCoordinator {
       _emit();
       return;
     }
+    if (_shuffle) {
+      _order.removeWhere((value) => value == index);
+      for (var i = 0; i < _order.length; i++) {
+        if (_order[i] > index) _order[i]--;
+      }
+      if (wasCurrent) {
+        _orderPosition = removedOrderPos >= 0
+            ? removedOrderPos.clamp(0, _order.length - 1)
+            : 0;
+        _currentIndex = _order[_orderPosition];
+        await _persistQueue();
+        await _loadCurrent(autoPlay: wasPlaying);
+        return;
+      }
+      if (index < _currentIndex) _currentIndex--;
+      if (removedOrderPos >= 0 && removedOrderPos < _orderPosition) {
+        _orderPosition--;
+      }
+      await _persistQueue();
+      _emit();
+      return;
+    }
     if (wasCurrent) {
       _currentIndex = index.clamp(0, _items.length - 1);
       _rebuildOrder();
       await _persistQueue();
       await _loadCurrent(autoPlay: wasPlaying);
-    } else {
-      if (index < _currentIndex) _currentIndex--;
-      _rebuildOrder();
-      await _persistQueue();
-      _emit();
+      return;
     }
+    if (index < _currentIndex) _currentIndex--;
+    _rebuildOrder();
+    await _persistQueue();
+    _emit();
   }
 
   Future<void> clearQueue() async {
@@ -501,50 +509,79 @@ class PlaybackCoordinator {
       }
     }
 
-    final ok = await _loadWithRetries(
+    final result = await _loadWithRetries(
       item,
       startPosition: resumePosition,
       generation: generation,
       autoPlay: autoPlay,
       maxAttempts: maxLoadAttempts,
+      alwaysRefresh: false,
     );
     if (generation != _loadGeneration) return;
     _loading = false;
-    if (!ok) return;
-    _consecutiveFailures = 0;
-    _syncFromEngine();
+    if (result.ok) {
+      _consecutiveFailures = 0;
+      _syncFromEngine();
+      return;
+    }
+    await _handlePlaybackFailure(error: result.error);
   }
 
-  Future<bool> _loadWithRetries(
+  /// 解析音频流并尝试加载；首次失败时立即强制刷新一次，随后按退避重试。
+  Future<({bool ok, Object? error})> _loadWithRetries(
     PlaybackItem item, {
     Duration? startPosition,
     required int generation,
     required bool autoPlay,
     required int maxAttempts,
-    bool freshEachAttempt = false,
-    bool reportFinalError = true,
+    required bool alwaysRefresh,
   }) async {
     final attempts = maxAttempts < 1 ? 1 : maxAttempts;
-    for (var attempt = 1; attempt <= attempts; attempt++) {
-      if (generation != _loadGeneration) return false;
-      if (attempt > 1) {
-        final active = await _waitBeforeRetry(attempt - 1, generation);
-        if (!active) return false;
+    Object? lastError;
+
+    Future<bool> tryOnce(bool forceRefresh) async {
+      AudioStream? stream;
+      try {
+        stream = await resolveStream(item, forceRefresh: forceRefresh);
+      } catch (error) {
+        lastError = error;
       }
-      final freshFirst = freshEachAttempt || attempt > 1;
-      final ok = await _tryLoadItem(
-        item,
+      if (generation != _loadGeneration) return false;
+      if (stream == null) return false;
+      final ok = await _tryCandidates(
+        stream,
         startPosition: startPosition,
         generation: generation,
         autoPlay: autoPlay,
-        forceRefreshFirst: freshFirst,
-        allowRefresh: !freshFirst,
-        reportError: reportFinalError && attempt == attempts,
       );
-      if (generation != _loadGeneration) return false;
-      if (ok) return true;
+      return ok;
     }
-    return false;
+
+    for (var attempt = 1; attempt <= attempts; attempt++) {
+      if (generation != _loadGeneration) {
+        return (ok: false, error: lastError);
+      }
+      if (attempt > 1) {
+        final active = await _waitBeforeRetry(attempt - 1, generation);
+        if (!active) return (ok: false, error: lastError);
+      }
+      final forceRefresh = alwaysRefresh || attempt > 1;
+      if (await tryOnce(forceRefresh)) {
+        return (ok: true, error: null);
+      }
+      if (generation != _loadGeneration) {
+        return (ok: false, error: lastError);
+      }
+      if (attempt == 1 && !forceRefresh) {
+        if (await tryOnce(true)) {
+          return (ok: true, error: null);
+        }
+        if (generation != _loadGeneration) {
+          return (ok: false, error: lastError);
+        }
+      }
+    }
+    return (ok: false, error: lastError);
   }
 
   Future<bool> _waitBeforeRetry(int retryIndex, int generation) async {
@@ -552,60 +589,6 @@ class PlaybackCoordinator {
       await Future<void>.delayed(retryDelay * retryIndex);
     }
     return !_disposed && generation == _loadGeneration;
-  }
-
-  Future<bool> _tryLoadItem(
-    PlaybackItem item, {
-    Duration? startPosition,
-    required int generation,
-    required bool autoPlay,
-    bool forceRefreshFirst = false,
-    bool allowRefresh = true,
-    bool reportError = true,
-  }) async {
-    Object? lastError;
-
-    Future<AudioStream?> resolve(bool forceRefresh) async {
-      try {
-        return await resolveStream(item, forceRefresh: forceRefresh);
-      } catch (error) {
-        lastError = error;
-        return null;
-      }
-    }
-
-    final firstStream = await resolve(forceRefreshFirst);
-    if (generation != _loadGeneration) return false;
-    if (firstStream != null) {
-      _syncResolvedStream(item, firstStream);
-      final ok = await _tryCandidates(
-        firstStream,
-        startPosition: startPosition,
-        generation: generation,
-        autoPlay: autoPlay,
-      );
-      if (ok) return true;
-    }
-
-    if (allowRefresh && !forceRefreshFirst) {
-      final refreshed = await resolve(true);
-      if (generation != _loadGeneration) return false;
-      if (refreshed != null) {
-        _syncResolvedStream(item, refreshed);
-        final ok = await _tryCandidates(
-          refreshed,
-          startPosition: startPosition,
-          generation: generation,
-          autoPlay: autoPlay,
-        );
-        if (ok) return true;
-      }
-    }
-
-    if (reportError && generation == _loadGeneration) {
-      _setError(_friendlyError(lastError));
-    }
-    return false;
   }
 
   Future<bool> _tryCandidates(
@@ -745,27 +728,26 @@ class PlaybackCoordinator {
     _errorMessage = null;
     _emit();
     try {
-      final ok = await _loadWithRetries(
+      final result = await _loadWithRetries(
         item,
         startPosition: resumeAt,
         generation: generation,
         autoPlay: true,
         maxAttempts: maxRecoveryAttempts,
-        freshEachAttempt: true,
-        reportFinalError: false,
+        alwaysRefresh: true,
       );
       if (generation != _loadGeneration) return;
       _loading = false;
-      if (ok) {
+      if (result.ok) {
         _consecutiveFailures = 0;
         _syncFromEngine();
         return;
       }
-      await _handlePlaybackFailure();
-    } catch (_) {
+      await _handlePlaybackFailure(error: result.error);
+    } catch (error) {
       if (generation == _loadGeneration) {
         _loading = false;
-        await _handlePlaybackFailure();
+        await _handlePlaybackFailure(error: error);
       }
     } finally {
       _recovering = false;
@@ -773,22 +755,23 @@ class PlaybackCoordinator {
   }
 
   /// 连续失败时尝试自动跳过下一首，连续失败 3 次后停止并提示。
-  Future<void> _handlePlaybackFailure() async {
+  Future<void> _handlePlaybackFailure({Object? error}) async {
     _consecutiveFailures++;
+    final message = _friendlyError(error);
     if (_consecutiveFailures >= 3 || _items.length <= 1) {
-      _setError('播放失败，请检查网络连接后重试');
+      _setError(message);
       return;
     }
     final nextIndex = _nextIndex(auto: true);
     if (nextIndex < 0 || nextIndex == _currentIndex) {
-      _setError('播放失败，请检查网络连接或音频源是否有效');
+      _setError(message);
       return;
     }
     _currentIndex = nextIndex;
     _orderPosition = _order.indexOf(nextIndex);
     await _persistQueue();
     _emit();
-    await _loadCurrent();
+    await _loadCurrent(startPosition: Duration.zero);
   }
 
   void _setError(String message) {

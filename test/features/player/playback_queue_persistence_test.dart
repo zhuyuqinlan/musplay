@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:musplay/data/models/audio_stream.dart';
 import 'package:musplay/features/player/application/playback_coordinator.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
 import 'package:musplay/features/player/domain/playback_position_store.dart';
@@ -22,9 +21,6 @@ PlaybackItem _item(String id) {
     aid: 100 + id.hashCode,
     cid: 200,
     duration: const Duration(seconds: 200),
-    preferredStreamId: 30280,
-    preferredSource: AudioSource.dash,
-    preferredQualityLabel: '192K',
     favoriteFolderId: 42,
   );
 }
@@ -78,8 +74,6 @@ void main() {
     final second = loaded.items[1];
     expect(second.title, '歌曲 2');
     expect(second.coverPath, '/tmp/cover-2.jpg');
-    expect(second.preferredSource, AudioSource.dash);
-    expect(second.preferredQualityLabel, '192K');
     expect(second.favoriteFolderId, 42);
 
     await store.clear();

@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_tokens.dart';
-import '../../../../data/models/audio_stream.dart';
 import 'player_controls.dart';
 import 'player_cover.dart';
 import 'player_progress.dart';
@@ -38,10 +37,8 @@ class PlayerBar extends StatelessWidget {
     this.shuffle = false,
     this.repeat = PlayerRepeatMode.off,
     this.queueCount,
-    this.qualityLabel,
-    this.qualityStreams = const [],
-    this.selectedStreamId,
-    this.selectedSource,
+    this.errorMessage,
+    this.onRetry,
     this.onTogglePlay,
     this.onPrevious,
     this.onNext,
@@ -50,7 +47,6 @@ class PlayerBar extends StatelessWidget {
     this.onToggleMute,
     this.onSpeedChanged,
     this.onPlaybackModeChanged,
-    this.onStreamSelected,
     this.onOpenQueue,
     this.onOpenFullscreen,
     this.compact = false,
@@ -78,11 +74,11 @@ class PlayerBar extends StatelessWidget {
   /// 队列曲目数；为 null 时不显示角标。
   final int? queueCount;
 
-  /// 当前音质标签与可选音频流（桌面播放栏音质下拉框）。
-  final String? qualityLabel;
-  final List<AudioStream> qualityStreams;
-  final int? selectedStreamId;
-  final AudioSource? selectedSource;
+  /// 播放错误文案；非空时标题使用错误色并显示错误说明。
+  final String? errorMessage;
+
+  /// 错误态重试回调；桌面播放栏显示重试按钮。
+  final VoidCallback? onRetry;
 
   final VoidCallback? onTogglePlay;
   final VoidCallback? onPrevious;
@@ -92,7 +88,6 @@ class PlayerBar extends StatelessWidget {
   final VoidCallback? onToggleMute;
   final ValueChanged<double>? onSpeedChanged;
   final ValueChanged<PlayerPlaybackMode>? onPlaybackModeChanged;
-  final ValueChanged<AudioStream>? onStreamSelected;
   final VoidCallback? onOpenQueue;
 
   /// 点击封面/标题打开全屏播放页。
@@ -126,10 +121,7 @@ class PlayerBar extends StatelessWidget {
           final showInlineProgress =
               !compact && width >= AppTokens.playerBarMedium;
           final showVolume = width >= AppTokens.playerBarWide;
-          final showQuality =
-              !compact &&
-              width >= AppTokens.playerBarMedium &&
-              (qualityLabel?.isNotEmpty ?? false);
+          final hasError = errorMessage != null;
           final barHeight = compact
               ? AppTokens.playerBarHeightCompact
               : AppTokens.playerBarHeight;
@@ -158,14 +150,23 @@ class PlayerBar extends StatelessWidget {
                         title: title ?? '未在播放',
                         subtitle: compact
                             ? null
-                            : subtitle ?? '从搜索或视频详情中选择音频开始播放',
+                            : errorMessage ?? subtitle ?? '从搜索或视频详情中选择音频开始播放',
                         coverUrl: coverUrl,
                         coverPath: coverPath,
                         enabled: _hasTrack,
+                        error: hasError,
                         onTap: _hasTrack ? onOpenFullscreen : null,
                         compact: compact,
                         heroTag: coverHeroTag,
                       ),
+                      if (!compact && hasError && onRetry != null)
+                        IconButton(
+                          tooltip: '重试',
+                          onPressed: onRetry,
+                          iconSize: 20,
+                          color: colorScheme.error,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
                       if (showInlineProgress) ...[
                         const SizedBox(width: AppTokens.space6),
                         Expanded(
@@ -184,9 +185,7 @@ class PlayerBar extends StatelessWidget {
                         PlayerPlaybackModeSelector(
                           shuffle: shuffle,
                           repeat: repeat,
-                          onChanged: _hasTrack
-                              ? onPlaybackModeChanged
-                              : null,
+                          onChanged: _hasTrack ? onPlaybackModeChanged : null,
                         ),
                         const SizedBox(width: AppTokens.space2),
                         PlayerIconButton(
@@ -213,16 +212,6 @@ class PlayerBar extends StatelessWidget {
                         onPressed: _hasTrack ? onNext : null,
                       ),
                       if (!compact) ...[
-                        if (showQuality) ...[
-                          const SizedBox(width: AppTokens.space2),
-                          PlayerQualitySelector(
-                            label: qualityLabel!,
-                            streams: qualityStreams,
-                            selectedStreamId: selectedStreamId,
-                            selectedSource: selectedSource,
-                            onSelected: _hasTrack ? onStreamSelected : null,
-                          ),
-                        ],
                         const SizedBox(width: AppTokens.space1),
                         if (showVolume)
                           PlayerVolumeControl(
@@ -261,6 +250,7 @@ class _TrackInfo extends StatelessWidget {
     required this.coverUrl,
     this.coverPath,
     required this.enabled,
+    this.error = false,
     this.onTap,
     this.compact = false,
     this.heroTag,
@@ -271,6 +261,7 @@ class _TrackInfo extends StatelessWidget {
   final String? coverUrl;
   final String? coverPath;
   final bool enabled;
+  final bool error;
   final VoidCallback? onTap;
   final bool compact;
 

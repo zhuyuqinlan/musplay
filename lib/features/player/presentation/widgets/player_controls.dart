@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_tokens.dart';
-import '../../../../data/models/audio_stream.dart';
 
 /// 循环模式。
 enum PlayerRepeatMode { off, all, one }
@@ -11,115 +10,6 @@ enum PlayerRepeatMode { off, all, one }
 ///
 /// [sequential] 表示顺序播放（三项均未选中）。
 enum PlayerPlaybackMode { sequential, shuffle, repeatAll, repeatOne }
-
-/// 音质下拉选择器：显示当前音质，点击展开全部可用音质。
-class PlayerQualitySelector extends StatelessWidget {
-  const PlayerQualitySelector({
-    super.key,
-    required this.label,
-    required this.streams,
-    this.selectedStreamId,
-    this.selectedSource,
-    this.onSelected,
-  });
-
-  final String label;
-  final List<AudioStream> streams;
-  final int? selectedStreamId;
-  final AudioSource? selectedSource;
-  final ValueChanged<AudioStream>? onSelected;
-
-  bool _isSelected(AudioStream stream) {
-    return stream.id == selectedStreamId &&
-        (selectedSource == null || stream.source == selectedSource);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final appColors = context.appColors;
-    final enabled = onSelected != null && streams.isNotEmpty;
-
-    final content = Container(
-      padding: const EdgeInsets.fromLTRB(10, 5, 4, 5),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppTokens.radiusFull),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: enabled
-                  ? colorScheme.onSurface
-                  : colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(width: 2),
-          Icon(
-            Icons.arrow_drop_down_rounded,
-            size: 18,
-            color: enabled
-                ? colorScheme.onSurfaceVariant
-                : colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-          ),
-        ],
-      ),
-    );
-
-    if (!enabled) {
-      return Tooltip(
-        message: '选择音质',
-        child: Semantics(button: true, enabled: false, child: content),
-      );
-    }
-
-    return PopupMenuButton<AudioStream>(
-      tooltip: '选择音质',
-      onSelected: onSelected,
-      position: PopupMenuPosition.under,
-      itemBuilder: (context) => [
-        for (final stream in streams)
-          PopupMenuItem<AudioStream>(
-            value: stream,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: AppTokens.space5,
-                  child: _isSelected(stream)
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: 18,
-                          color: appColors.accent,
-                        )
-                      : null,
-                ),
-                const SizedBox(width: AppTokens.space2),
-                Text(
-                  stream.qualityLabel,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: _isSelected(stream)
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                    color: _isSelected(stream) ? appColors.accent : null,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-      child: content,
-    );
-  }
-}
 
 /// 主播放键：播放/暂停切换的图标使用 [AppTokens.curveEmphasized] 做缩放过渡，
 /// 暂停时轻微缩小，营造「按下去」的节奏感。
@@ -253,10 +143,7 @@ class PlayerPlaybackModeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final current = mode;
     final (icon, tooltip) = switch (current) {
-      PlayerPlaybackMode.sequential => (
-        Icons.playlist_play_rounded,
-        '顺序播放',
-      ),
+      PlayerPlaybackMode.sequential => (Icons.playlist_play_rounded, '顺序播放'),
       PlayerPlaybackMode.shuffle => (Icons.shuffle_rounded, '随机播放'),
       PlayerPlaybackMode.repeatAll => (Icons.repeat_rounded, '列表循环'),
       PlayerPlaybackMode.repeatOne => (Icons.repeat_one_rounded, '单曲循环'),

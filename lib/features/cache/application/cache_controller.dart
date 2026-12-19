@@ -119,18 +119,7 @@ class CacheController extends Notifier<List<CacheTask>> {
             aid: item.aid > 0 ? item.aid : null,
             cid: item.cid,
           );
-      if (result.audioStreams.isEmpty) return;
-      var stream = result.bestAudio;
-      final preferredId = item.preferredStreamId;
-      if (preferredId != null) {
-        for (final candidate in result.audioStreams) {
-          if (candidate.id == preferredId &&
-              candidate.source == item.preferredSource) {
-            stream = candidate;
-            break;
-          }
-        }
-      }
+      final stream = result.bestAudio;
       if (stream == null) return;
       await enqueue(item, stream);
     } catch (_) {
@@ -278,8 +267,9 @@ class CacheController extends Notifier<List<CacheTask>> {
     }
     // 删除收藏夹目录下全部自动缓存音频，保留 JSON、缩略图与收藏夹列表。
     try {
-      final favoritesDirectory =
-          ref.read(appStoragePathsProvider).favoritesDirectory;
+      final favoritesDirectory = ref
+          .read(appStoragePathsProvider)
+          .favoritesDirectory;
       if (favoritesDirectory.existsSync()) {
         for (final folder in favoritesDirectory.listSync()) {
           if (folder is! Directory) continue;

@@ -133,19 +133,19 @@ features/<feature>/
 
 - `features/player/domain/audio_engine.dart`：统一引擎接口 `AudioEngine`（`load(url, headers)`、`play`、`pause`、`seek`、`setVolume`、`setSpeed`、`stop`、`dispose` + `state` / `stateStream`）与 `AudioEngineState`。
 - `features/player/infrastructure/just_audio_engine.dart`：`JustAudioEngine` 基于 just_audio，订阅 `playbackEventStream`、`positionStream`、`durationStream`、`bufferedPositionStream`、`volumeStream`、`speedStream`、`errorStream`，映射为统一状态；错误同时通过状态流与 `load` 异常暴露。
-- `features/player/domain/playback_item.dart`：队列项只保存视频引用（`bvid` / `aid` / `cid`、标题、UP 主、封面、时长）与音质偏好，不保存会过期的 URL。
+- `features/player/domain/playback_item.dart`：队列项只保存视频引用（`bvid` / `aid` / `cid`、标题、UP 主、封面、时长）与本地缓存信息，不保存会过期的 URL。
 - `features/player/application/playback_coordinator.dart`：纯 Dart 播放协调器（可单测），持有队列、当前曲目、循环 / 随机模式、音量 / 倍速与错误状态：
-  - 队列操作：`playItem`、`playQueue`、`addToQueue`（去重 / playNext）、`removeAt`、`clearQueue`、`playAt`、`next`、`previous`。
+  - 队列操作（遵循主流播放器语义）：列表播放入口用 `playQueue(items, startIndex)` 以整个列表为上下文；`playItem` 替换为单曲队列；`addToQueue` 追加去重，`playNext` 插入当前曲目之后（已存在则移动）；`removeAt` 支持移除当前曲目并自动切到下一首；`clearQueue`、`playAt`、`next`、`previous`。
   - 播放控制：`togglePlayPause`、`play`、`pause`、`stop`、`seek`、`setVolume`、`setSpeed`、`setRepeatMode`、`setShuffle`、`retry`。
-  - 失败处理顺序：解析音频流（优先用户选择音质，否则最高可用）→ 逐个尝试候选地址（主地址 + backupUrl，单次加载带超时保护并支持错误流快速中断）→ 强制刷新 playurl 后再试一轮 → 退避等待后自动重试（默认最多 3 次）→ 仍失败进入错误态（连续失败自动跳过下一首，最多 3 次）。
+  - 失败处理顺序：解析当前最佳音质音频流 → 逐个尝试候选地址（主地址 + backupUrl，单次加载带超时保护并支持错误流快速中断）→ 首次失败立即强制刷新 playurl 一次 → 退避等待后自动重试（默认最多 3 次）→ 连续失败自动跳过下一首，连续失败 3 次后进入错误态。
   - 运行时错误（如长时间播放后地址过期 / 网络波动）：强制刷新音频流，从原位置按退避策略自动重试（默认最多 3 次）；重试期间保持加载态，避免底层加载挂起导致永久加载。
   - 加载使用递增代数计数丢弃过期加载 / 完成 / 错误事件，避免自动切歌竞态。
   - 断点恢复：`PlaybackPositionStore`（`SharedPreferencesPlaybackPositionStore`）记录每首曲目进度；暂停 / 切换时保存，重新加载时在 5 秒以上且距结尾 5 秒以上时从断点继续。
-- `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。
+- `features/player/infrastructure/audio_service_handler.dart`：`MusplayAudioHandler` 把协调器状态映射为 audio_service 的 `mediaItem` / `queue` / `playbackState`，并把系统回调（播放、暂停、seek、上一首 / 下一首、循环、随机、倍速、队列选择）转发给协调器。仅在媒体项、队列或播放状态实质变化时发布更新，播放进度由系统按 `updatePosition` / `speed` / `updateTime` 外推；媒体项提供标题 / UP 主、时长与封面（本地缓存封面优先，远程封面附带 B 站请求头），供 Android 下拉媒体控制卡片与厂商灵动胶囊读取。
 - `features/player/application/player_providers.dart`：`playbackCoordinatorProvider`、`playerStateProvider`（StreamProvider 快照桥接，Riverpod 不保存第二份播放状态）、`resolvePlaybackStream`。
 - `features/player/application/video_comments_controller.dart`：当前曲目视频评论分页控制器（`videoCommentsProvider(aid)`，只读加载与加载更多，失败重试）。
 - `features/player/domain/comment_message.dart`：评论正文解析（`parseCommentMessage`），按 `content.emote` 映射切分自定义表情与文本，保留 Unicode Emoji 与未知方括号文本。
-- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含播放顺序按钮与音质下拉框）、全屏播放页、只读评论区（`VideoCommentsPanel` + `CommentMessageText`，渲染 B 站自定义表情图片与 Emoji）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。桌面歌曲详情页右侧展示评论区，点击侧边导航会收起详情页覆盖层。
+- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含播放顺序按钮与错误重试，不提供音质切换）、移动端全屏播放页（桌面端不再提供全屏歌曲详情页）、只读评论区（`VideoCommentsPanel` + `CommentMessageText`，渲染 B 站自定义表情图片与 Emoji）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。点击侧边导航会收起队列覆盖层。
 
 ### 测试策略
 
@@ -175,7 +175,7 @@ features/<feature>/
 
 - **Linux**：Wayland 优先，不使用仅适用于 X11 的窗口管理方案；系统媒体信息通过 MPRIS 2.0（D-Bus）暴露，KDE Plasma 可直接集成。
 - **Windows**：系统托盘、最小化到托盘、关闭窗口后后台播放、全局媒体按键、窗口尺寸记忆。
-- **Android**：前台服务 + MediaSession，处理音频焦点与来电中断；锁屏与通知栏控制。
+- **Android**：前台服务 + 标准 MediaSession / MediaStyle 媒体通知（`audio_service`），处理音频焦点与来电中断；锁屏、通知栏下拉媒体卡片与 Quick Settings 媒体控件由系统读取标准元数据 / 播放状态 / 封面生成，因此荣耀灵动胶囊等基于原生媒体中心实现的系统灵动岛可直接显示。暂停时保持前台服务与媒体通知（`androidStopForegroundOnPause: false`），避免暂停后卡片消失或后台恢复触发前台服务启动限制；ColorOS 流体云、vivo 原子岛等部分厂商通道仍需系统白名单 / 厂商授权，应用不伪造悬浮窗。
 
 ## 阶段 4 音乐管理（已实现）
 
@@ -186,7 +186,7 @@ features/<feature>/
 - `data/services/video_api.dart`：搜索、视频详情与视频评论（`/x/v2/reply` 页码分页，只读）。
 - `data/services/user_content_api.dart`：收藏夹列表与分页内容、加入收藏夹（`/x/v3/fav/resource/deal`）、观看历史游标分页、UP 主空间投稿（WBI）；写接口通过 `BilibiliApiClient.postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF 参数。
 - `data/repositories/user_content_repository.dart`：用户内容仓库，供功能层 provider 注入。
-- `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）与 `RecentPlay`；只保存视频引用与音质偏好，不保存会过期的 URL，缓存文件通过 `localPath` 直接播放。
+- `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）与 `RecentPlay`；只保存视频引用，不保存会过期的 URL，缓存文件通过 `localPath` 直接播放。
 - `data/models/cache_task.dart`：`CacheTask` 与 `CacheStatus`。
 - `core/storage/app_paths.dart`：统一应用数据目录（`AppStoragePaths`），固定 `favorites.json` 与 `favorites/<收藏夹ID>/` 路径，避免文件散落。
 - `core/storage/library_store.dart`：基于 SharedPreferences 的最近播放 / 缓存任务列表存储；测试未注入 SharedPreferences 时回退为内存存储。
@@ -194,16 +194,16 @@ features/<feature>/
 - `data/repositories/favorites_cache_repository.dart`：用 `favorites.json` 保存收藏夹与已加载歌曲列表，缩略图 / 音频文件按收藏夹分目录存放，JSON 只记录相对路径引用；缺失缩略图后台并发下载；断网回退展示。
 - `features/playlist/application/local_library_controller.dart`：`LocalLibraryController` 同步读取、变更后异步持久化，管理最近播放。
 - `features/cache/application/cache_controller.dart`：缓存任务队列与状态机，支持播放时自动缓存（`onTrackStarted` → `autoCachePlayed` 写入所属收藏夹目录，播完前落盘）、手动缓存、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务、清理全部音频缓存与按 bvid / aid 查找已缓存本地曲目。
-- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、加入队列、加入收藏夹、用收藏夹覆盖播放队列与缓存指定视频；播放时优先使用已缓存本地文件。
+- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、下一首播放、加入队列、加入收藏夹、收藏夹列表播放与缓存指定视频；播放时优先使用已缓存本地文件。视频详情页、收藏夹、历史、空间与搜索的播放入口均经由 `LibraryActions`。
 - 登录态与收藏夹离线：`AuthRepository` 在成功校验后缓存用户资料，断网时回退为本地登录态；`FavoritesController` 联网成功时写入 `favorites.json`，断网时回退展示列表、缩略图引用与已缓存音频。
 - 登录仅支持扫码：桌面端弹出扫码登录弹窗，移动端进入扫码登录页（`/login`）；密码 / 短信登录控制器已移除（数据层接口保留）；不实现第三方 SSO 登录。
 
 ### 功能页面
 
-- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，即歌单，只展示设置中开启的收藏夹）；播放歌曲时自动缓存音频到对应收藏夹文件夹，每首歌右侧保留缓存按钮（进度 / 重试 / 已缓存状态），支持立即播放、加入队列与一键用整个收藏夹覆盖播放队列；收藏夹、歌曲列表与文件引用本地持久化到 `favorites.json`，断网时展示离线提示并可直接播放已缓存歌曲。
+- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，即歌单，只展示设置中开启的收藏夹）；播放歌曲时自动缓存音频到对应收藏夹文件夹，每首歌右侧保留缓存按钮（进度 / 重试 / 已缓存状态），支持点击歌曲以当前列表为队列从该曲目开始播放、「播放全部」加载完整收藏夹播放、立即播放、下一首播放与加入队列；收藏夹、歌曲列表与文件引用本地持久化到 `favorites.json`，断网时展示离线提示并可直接播放已缓存歌曲。
 - 历史页：「最近播放」（本地）与「Bilibili 历史」（需登录，游标分页），支持播放、加入队列。
-- UP 主空间页：`/space/:mid` 展示空间投稿，支持播放 / 入队；视频详情页点击 UP 主进入。
-- 视频详情页：加入收藏夹（仅列出设置中开启的收藏夹）与播放 / 入队操作；默认使用最佳音质，不提供本地收藏 / 歌单；下载入口已移除，离线缓存统一在收藏夹中完成。
+- UP 主空间页：`/space/:mid` 展示空间投稿，支持立即播放 / 下一首播放 / 加入队列；视频详情页点击 UP 主进入。
+- 视频详情页：加入收藏夹（仅列出设置中开启的收藏夹）与立即播放 / 下一首播放 / 加入队列操作；默认使用最佳音质，不提供音质切换、本地收藏 / 歌单；下载入口已移除，离线缓存统一在收藏夹中完成。
 - 设置页：登录后列出 Bilibili 收藏夹，可控制哪些收藏夹作为歌单显示在主界面（`favoriteVisibilityProvider`，持久化隐藏的 media_id）；新增「离线缓存」分组与「清理所有缓存」按钮。
 - 播放器协调器通过 `onTrackStarted` 回调记录最近播放并触发自动缓存。
 

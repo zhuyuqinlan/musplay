@@ -1,11 +1,10 @@
-import '../../../data/models/audio_stream.dart';
 import '../../../data/models/local_library.dart';
 import '../../../data/models/video_detail.dart';
 
 /// 播放队列中的曲目。
 ///
-/// 队列项只保存视频引用与音质偏好，不保存会过期的音频流 URL；
-/// 实际播放时由 [PlaybackCoordinator] 通过仓库解析（必要时强制刷新）。
+/// 队列项只保存视频引用与本地缓存信息，不保存会过期的音频流 URL；
+/// 实际播放时由 [PlaybackCoordinator] 通过仓库解析最佳音质并按需刷新。
 class PlaybackItem {
   const PlaybackItem({
     required this.id,
@@ -17,9 +16,6 @@ class PlaybackItem {
     required this.aid,
     required this.cid,
     required this.duration,
-    this.preferredStreamId,
-    this.preferredSource,
-    this.preferredQualityLabel,
     this.localPath,
     this.favoriteFolderId,
   });
@@ -44,36 +40,8 @@ class PlaybackItem {
 
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
-  /// 用户选择的音质 id（如 30280 / 30251），为空时自动选择最高可用音质。
-  final int? preferredStreamId;
-  final AudioSource? preferredSource;
-  final String? preferredQualityLabel;
-
-  String get qualityLabel => preferredQualityLabel ?? '自动音质';
-
-  /// 返回应用了指定音质偏好的新队列项。
-  PlaybackItem withPreferredStream(AudioStream stream) {
-    return PlaybackItem(
-      id: id,
-      title: title,
-      author: author,
-      coverUrl: coverUrl,
-      coverPath: coverPath,
-      bvid: bvid,
-      aid: aid,
-      cid: cid,
-      duration: duration,
-      preferredStreamId: stream.id,
-      preferredSource: stream.source,
-      preferredQualityLabel: stream.qualityLabel,
-      localPath: localPath,
-      favoriteFolderId: favoriteFolderId,
-    );
-  }
-
   factory PlaybackItem.fromVideoDetail({
     required VideoDetail detail,
-    required AudioStream? selectedStream,
     int? cid,
     int? favoriteFolderId,
     String? coverPath,
@@ -90,9 +58,6 @@ class PlaybackItem {
       aid: detail.aid,
       cid: targetCid,
       duration: Duration(seconds: detail.durationSeconds),
-      preferredStreamId: selectedStream?.id,
-      preferredSource: selectedStream?.source,
-      preferredQualityLabel: selectedStream?.qualityLabel,
       favoriteFolderId: favoriteFolderId,
     );
   }
@@ -113,9 +78,6 @@ class PlaybackItem {
       aid: track.aid,
       cid: track.cid,
       duration: track.duration,
-      preferredStreamId: track.preferredStreamId,
-      preferredSource: track.preferredSource,
-      preferredQualityLabel: track.preferredQualityLabel,
       localPath: track.localPath,
       favoriteFolderId: favoriteFolderId ?? track.favoriteFolderId,
     );
@@ -132,9 +94,6 @@ class PlaybackItem {
       aid: aid,
       cid: cid,
       durationMs: duration.inMilliseconds,
-      preferredStreamId: preferredStreamId,
-      preferredSource: preferredSource,
-      preferredQualityLabel: preferredQualityLabel,
       localPath: localPath,
       favoriteFolderId: favoriteFolderId,
     );

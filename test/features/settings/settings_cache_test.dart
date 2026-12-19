@@ -113,8 +113,6 @@ void main() {
         aid: 170001,
         cid: 1001,
         durationMs: 242000,
-        preferredStreamId: 30280,
-        preferredQualityLabel: '192K',
         localPath: cachedFile.path,
       ),
       streamId: 30280,

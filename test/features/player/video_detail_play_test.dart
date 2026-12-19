@@ -12,6 +12,7 @@ import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/data/data_providers.dart';
 import 'package:musplay/features/player/application/playback_coordinator.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
+import 'package:musplay/features/player/domain/playback_item.dart';
 import 'package:musplay/features/search/presentation/video_detail_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -48,7 +49,7 @@ class _FakeAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  testWidgets('视频详情页选择音频流并立即播放 / 加入队列', (tester) async {
+  testWidgets('视频详情页默认最佳音质立即播放 / 下一首播放 / 加入队列', (tester) async {
     final adapter = _FakeAdapter((options) {
       final path = options.uri.path;
       if (path == '/x/web-interface/nav') {
@@ -170,9 +171,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('音频播放'), findsOneWidget);
-    expect(find.text('默认选择最佳音质 · Hi-Res 无损'), findsOneWidget);
+    expect(find.text('默认使用最佳音质播放'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '立即播放'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, '加入队列'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '下一首播放'), findsOneWidget);
     // 未登录时不显示加入收藏夹入口，但展示评论区。
     expect(find.text('加入收藏夹'), findsNothing);
     expect(find.text('评论'), findsOneWidget);
@@ -189,17 +191,41 @@ void main() {
 
     final coordinator = container.read(playbackCoordinatorProvider);
     expect(coordinator.state.currentItem?.title, '测试音频');
-    expect(coordinator.state.currentItem?.preferredStreamId, 30251);
-    expect(coordinator.state.currentItem?.preferredQualityLabel, 'Hi-Res 无损');
+    expect(coordinator.state.currentItem?.cid, 1001);
+    expect(coordinator.state.currentItem?.id, 'BV1xx411c7mD:1001');
     expect(coordinator.state.isPlaying, isTrue);
     expect(engine.loadedUrls, ['https://upos.example/flac.m4s']);
     expect(find.byType(SnackBar), findsNothing);
 
+    // 立即播放会替换当前队列；重复加入不会再次入队。
     await tester.tap(find.widgetWithText(OutlinedButton, '加入队列'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    // 重复加入不会再次入队，也不再弹出 SnackBar 提示
     expect(coordinator.state.queue.length, 1);
+    expect(find.byType(SnackBar), findsNothing);
+
+    // 下一首播放：队列里只有别的曲目时，插入到当前曲目之后。
+    final dummy = PlaybackItem(
+      id: 'dummy',
+      title: '占位曲目',
+      author: 'UP 主',
+      coverUrl: '',
+      bvid: 'BV1xx411c7mD',
+      aid: 170001,
+      cid: 1001,
+      duration: const Duration(seconds: 242),
+    );
+    await coordinator.playItem(dummy);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.widgetWithText(OutlinedButton, '下一首播放'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(coordinator.state.queue.map((item) => item.id).toList(), [
+      'dummy',
+      'BV1xx411c7mD:1001',
+    ]);
+    expect(coordinator.state.currentItem?.id, 'dummy');
     expect(find.byType(SnackBar), findsNothing);
   });
 

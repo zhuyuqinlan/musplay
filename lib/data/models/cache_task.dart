@@ -92,7 +92,7 @@ class CacheTask {
       streamId: json['streamId'] is int ? json['streamId'] as int : 0,
       qualityLabel: json['qualityLabel'] is String
           ? json['qualityLabel'] as String
-          : track.qualityLabel,
+          : '',
       status: status,
       receivedBytes: json['receivedBytes'] is int
           ? json['receivedBytes'] as int

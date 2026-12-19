@@ -103,6 +103,12 @@ class _SpaceVideoTile extends ConsumerWidget {
           switch (value) {
             case 'play':
               await actions.playEntry(bvid: video.bvid, aid: video.aid);
+            case 'next':
+              await actions.enqueueEntry(
+                bvid: video.bvid,
+                aid: video.aid,
+                playNext: true,
+              );
             case 'queue':
               await actions.enqueueEntry(bvid: video.bvid, aid: video.aid);
             default:
@@ -111,6 +117,7 @@ class _SpaceVideoTile extends ConsumerWidget {
         },
         itemBuilder: (context) => const [
           PopupMenuItem(value: 'play', child: Text('立即播放')),
+          PopupMenuItem(value: 'next', child: Text('下一首播放')),
           PopupMenuItem(value: 'queue', child: Text('加入队列')),
         ],
       ),

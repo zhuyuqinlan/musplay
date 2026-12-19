@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/core/storage/preferences.dart';
-import 'package:musplay/data/models/audio_stream.dart';
 import 'package:musplay/data/models/local_library.dart';
 import 'package:musplay/features/playlist/application/local_library_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,9 +15,6 @@ StoredTrack _track(String id, {String title = '曲目', String? localPath}) {
     aid: 1,
     cid: 2,
     durationMs: 200000,
-    preferredStreamId: 30280,
-    preferredSource: AudioSource.dash,
-    preferredQualityLabel: '192K',
     localPath: localPath,
   );
 }

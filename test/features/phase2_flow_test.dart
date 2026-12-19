@@ -198,8 +198,8 @@ void main() {
 
     expect(find.text('周杰伦 晴天 完整版'), findsOneWidget);
     expect(find.text('音频播放'), findsOneWidget);
-    expect(find.text('默认选择最佳音质 · Hi-Res 无损'), findsOneWidget);
-    expect(find.textContaining('Hi-Res 无损'), findsWidgets);
+    expect(find.text('默认使用最佳音质播放'), findsOneWidget);
+    expect(find.byTooltip('选择音质'), findsNothing);
     expect(adapter.paths, contains('/x/player/wbi/playurl'));
   });
 

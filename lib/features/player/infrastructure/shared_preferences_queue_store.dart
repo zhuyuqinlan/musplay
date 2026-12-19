@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../data/models/audio_stream.dart';
 import '../domain/playback_item.dart';
 import '../domain/playback_queue_store.dart';
 import '../domain/player_state.dart';
@@ -75,9 +74,6 @@ class SharedPreferencesPlaybackQueueStore implements PlaybackQueueStore {
     'aid': item.aid,
     'cid': item.cid,
     'durationMs': item.duration.inMilliseconds,
-    'preferredStreamId': item.preferredStreamId,
-    'preferredSource': item.preferredSource?.name,
-    'preferredQualityLabel': item.preferredQualityLabel,
     'localPath': item.localPath,
     'favoriteFolderId': item.favoriteFolderId,
   };
@@ -86,11 +82,6 @@ class SharedPreferencesPlaybackQueueStore implements PlaybackQueueStore {
     if (json is! Map) return null;
     final id = json['id'];
     if (id is! String || id.isEmpty) return null;
-    AudioSource? source;
-    final sourceName = json['preferredSource'];
-    for (final value in AudioSource.values) {
-      if (value.name == sourceName) source = value;
-    }
     return PlaybackItem(
       id: id,
       title: json['title'] is String ? json['title'] as String : '未知曲目',
@@ -105,13 +96,6 @@ class SharedPreferencesPlaybackQueueStore implements PlaybackQueueStore {
       duration: Duration(
         milliseconds: json['durationMs'] is int ? json['durationMs'] as int : 0,
       ),
-      preferredStreamId: json['preferredStreamId'] is int
-          ? json['preferredStreamId'] as int
-          : null,
-      preferredSource: source,
-      preferredQualityLabel: json['preferredQualityLabel'] is String
-          ? json['preferredQualityLabel'] as String
-          : null,
       localPath: json['localPath'] is String
           ? json['localPath'] as String
           : null,

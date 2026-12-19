@@ -127,19 +127,27 @@ class _RecentHistoryView extends ConsumerWidget {
                 coverUrl: track.coverUrl,
                 title: track.title,
                 subtitle:
-                    '${track.author.isEmpty ? '未知 UP 主' : track.author} · ${track.qualityLabel}'
+                    '${track.author.isEmpty ? '未知 UP 主' : track.author}'
                     '${track.isLocal ? ' · 本地' : ''} · ${_formatPlayedAt(item.playedAtMs)}',
                 onTap: () async {
-                  await actions.playStoredTrack(track);
+                  await actions.playStoredTracks([
+                    for (final entry in recent) entry.track,
+                  ], startIndex: index);
                 },
                 trailing: PopupMenuButton<String>(
                   tooltip: '更多操作',
                   icon: const Icon(Icons.more_vert_rounded),
                   onSelected: (value) async {
-                    if (value != 'queue') return;
-                    await actions.enqueueStoredTrack(track);
+                    if (value == 'next') {
+                      await actions.enqueueStoredTrack(track, playNext: true);
+                      return;
+                    }
+                    if (value == 'queue') {
+                      await actions.enqueueStoredTrack(track);
+                    }
                   },
                   itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'next', child: Text('下一首播放')),
                     PopupMenuItem(value: 'queue', child: Text('加入队列')),
                   ],
                 ),
@@ -260,6 +268,12 @@ class _HistoryTile extends ConsumerWidget {
           switch (value) {
             case 'play':
               await actions.playEntry(bvid: item.bvid, aid: item.aid);
+            case 'next':
+              await actions.enqueueEntry(
+                bvid: item.bvid,
+                aid: item.aid,
+                playNext: true,
+              );
             case 'queue':
               await actions.enqueueEntry(bvid: item.bvid, aid: item.aid);
             default:
@@ -268,6 +282,7 @@ class _HistoryTile extends ConsumerWidget {
         },
         itemBuilder: (context) => const [
           PopupMenuItem(value: 'play', child: Text('立即播放')),
+          PopupMenuItem(value: 'next', child: Text('下一首播放')),
           PopupMenuItem(value: 'queue', child: Text('加入队列')),
         ],
       ),

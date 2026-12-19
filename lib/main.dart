@@ -30,14 +30,13 @@ Future<void> main() async {
 
   // 随应用分发 LGPL libmpv 的许可证与源码信息（Linux bundle 内置 libmpv.so.2）。
   LicenseRegistry.addLicense(() async* {
-    final notice =
-        await rootBundle.loadString('third_party/libmpv/README.txt');
-    final licenses = await rootBundle
-        .loadString('third_party/libmpv/THIRD_PARTY_LICENSES.txt');
-    yield LicenseEntryWithLineBreaks(
-      ['libmpv (LGPL-3.0-or-later)'],
-      '$notice\n\n$licenses',
+    final notice = await rootBundle.loadString('third_party/libmpv/README.txt');
+    final licenses = await rootBundle.loadString(
+      'third_party/libmpv/THIRD_PARTY_LICENSES.txt',
     );
+    yield LicenseEntryWithLineBreaks([
+      'libmpv (LGPL-3.0-or-later)',
+    ], '$notice\n\n$licenses');
   });
 
   // 桌面端（Linux / Windows）使用 media_kit / libmpv 作为 just_audio 后端；
@@ -81,7 +80,12 @@ Future<void> main() async {
         androidNotificationChannelName: 'Musplay 播放控制',
         androidNotificationChannelDescription: '显示当前播放内容与媒体控制按钮',
         androidNotificationIcon: 'drawable/ic_stat_music',
-        androidStopForegroundOnPause: true,
+        notificationColor: Color(0xFF6E56CF),
+        // 暂停时保持前台服务与媒体通知，确保下拉媒体卡片和系统灵动胶囊
+        // 持续存在，并避免后台恢复播放时触发前台服务启动限制。
+        androidStopForegroundOnPause: false,
+        artDownscaleWidth: 512,
+        artDownscaleHeight: 512,
         fastForwardInterval: Duration(seconds: 15),
         rewindInterval: Duration(seconds: 15),
       ),

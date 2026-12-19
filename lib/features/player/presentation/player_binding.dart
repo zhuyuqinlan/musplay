@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../data/models/audio_stream.dart';
 import '../application/playback_coordinator.dart';
 import '../application/player_providers.dart';
 import '../domain/player_state.dart';
@@ -65,11 +64,10 @@ class PlayerBinding {
         coordinator.setRepeatMode(PlaybackRepeatMode.one);
     }
   }
+
   void playAt(int index) => coordinator.playAt(index);
   void removeAt(int index) => coordinator.removeAt(index);
   void clearQueue() => coordinator.clearQueue();
-  void setPreferredStream(AudioStream stream) =>
-      coordinator.setPreferredStream(stream);
 
   /// 没有独立静音状态：音量为 0 时视为静音，点击恢复为 1。
   void toggleMute() => coordinator.setVolume(state.volume <= 0 ? 1 : 0);

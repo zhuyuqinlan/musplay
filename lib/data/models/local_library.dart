@@ -1,8 +1,6 @@
-import 'audio_stream.dart';
-
 /// 本地存储使用的曲目快照（播放列表、收藏、最近播放、本地音乐共用）。
 ///
-/// 不保存会过期的音频流地址，只保存视频引用与音质偏好；
+/// 不保存会过期的音频流地址，只保存视频引用；
 /// 本地文件通过 [localPath] 直接播放。
 class StoredTrack {
   const StoredTrack({
@@ -14,9 +12,6 @@ class StoredTrack {
     required this.aid,
     required this.cid,
     required this.durationMs,
-    this.preferredStreamId,
-    this.preferredSource,
-    this.preferredQualityLabel,
     this.localPath,
     this.favoriteFolderId,
   });
@@ -29,9 +24,6 @@ class StoredTrack {
   final int aid;
   final int cid;
   final int durationMs;
-  final int? preferredStreamId;
-  final AudioSource? preferredSource;
-  final String? preferredQualityLabel;
   final String? localPath;
 
   /// 曲目所属的收藏夹 ID（来自收藏夹时），用于定位该收藏夹下的缓存目录。
@@ -40,8 +32,6 @@ class StoredTrack {
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
   Duration get duration => Duration(milliseconds: durationMs);
-
-  String get qualityLabel => preferredQualityLabel ?? '自动音质';
 
   StoredTrack copyWith({
     String? title,
@@ -59,9 +49,6 @@ class StoredTrack {
       aid: aid,
       cid: cid,
       durationMs: durationMs,
-      preferredStreamId: preferredStreamId,
-      preferredSource: preferredSource,
-      preferredQualityLabel: preferredQualityLabel,
       localPath: localPath ?? this.localPath,
       favoriteFolderId: favoriteFolderId ?? this.favoriteFolderId,
     );
@@ -76,9 +63,6 @@ class StoredTrack {
     'aid': aid,
     'cid': cid,
     'durationMs': durationMs,
-    'preferredStreamId': preferredStreamId,
-    'preferredSource': preferredSource?.name,
-    'preferredQualityLabel': preferredQualityLabel,
     'localPath': localPath,
     'favoriteFolderId': favoriteFolderId,
   };
@@ -87,11 +71,6 @@ class StoredTrack {
     if (json is! Map) return null;
     final id = json['id'];
     if (id is! String || id.isEmpty) return null;
-    final sourceName = json['preferredSource'];
-    AudioSource? source;
-    for (final value in AudioSource.values) {
-      if (value.name == sourceName) source = value;
-    }
     return StoredTrack(
       id: id,
       title: json['title'] is String ? json['title'] as String : '未知曲目',
@@ -101,13 +80,6 @@ class StoredTrack {
       aid: json['aid'] is int ? json['aid'] as int : 0,
       cid: json['cid'] is int ? json['cid'] as int : 0,
       durationMs: json['durationMs'] is int ? json['durationMs'] as int : 0,
-      preferredStreamId: json['preferredStreamId'] is int
-          ? json['preferredStreamId'] as int
-          : null,
-      preferredSource: source,
-      preferredQualityLabel: json['preferredQualityLabel'] is String
-          ? json['preferredQualityLabel'] as String
-          : null,
       localPath: json['localPath'] is String
           ? json['localPath'] as String
           : null,

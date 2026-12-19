@@ -18,7 +18,7 @@ import '../../../core/storage/preferences.dart';
 /// 桌面播放引擎初始化失败时的提示信息；由 main() 在初始化失败时覆盖。
 final engineInitErrorProvider = Provider<String?>((ref) => null);
 
-/// 根据队列项解析音频流（优先用户选择的音质，否则取最高可用音质）。
+/// 根据队列项解析音频流（始终使用当前可用的最佳音质）。
 Future<AudioStream?> resolvePlaybackStream(
   AudioStreamRepository repository,
   PlaybackItem item, {
@@ -33,37 +33,8 @@ Future<AudioStream?> resolvePlaybackStream(
     cid: item.cid,
     forceRefresh: forceRefresh,
   );
-  if (result.audioStreams.isEmpty) return null;
-  final preferredId = item.preferredStreamId;
-  if (preferredId != null) {
-    for (final stream in result.audioStreams) {
-      if (stream.id == preferredId && stream.source == item.preferredSource) {
-        return stream;
-      }
-    }
-    for (final stream in result.audioStreams) {
-      if (stream.id == preferredId) return stream;
-    }
-  }
   return result.bestAudio;
 }
-
-/// 当前曲目可选音质列表查询参数。
-typedef PlaybackStreamsQuery = ({String bvid, int aid, int cid});
-
-/// 根据当前曲目获取全部可用音频流（供播放页音质下拉框使用）。
-///
-/// 与播放解析共用 [AudioStreamRepository] 缓存，通常不会产生额外请求。
-final playbackStreamsProvider = FutureProvider.autoDispose
-    .family<List<AudioStream>, PlaybackStreamsQuery>((ref, query) async {
-      final repository = ref.watch(audioStreamRepositoryProvider);
-      final result = await repository.resolve(
-        bvid: query.bvid.isEmpty ? null : query.bvid,
-        aid: query.aid > 0 ? query.aid : null,
-        cid: query.cid,
-      );
-      return result.audioStreams;
-    });
 
 /// 全局播放协调器；测试中可覆盖为使用 FakeAudioEngine 的实例。
 final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {

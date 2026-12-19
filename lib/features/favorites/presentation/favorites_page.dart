@@ -47,16 +47,46 @@ class _BilibiliFavoritesView extends ConsumerStatefulWidget {
 
 class _BilibiliFavoritesViewState
     extends ConsumerState<_BilibiliFavoritesView> {
-  bool _queueing = false;
+  bool _playing = false;
 
-  Future<void> _replaceQueue(FavoriteFolder folder) async {
-    if (_queueing) return;
-    setState(() => _queueing = true);
-    await ref
-        .read(libraryActionsProvider)
-        .playFavoriteFolder(mediaId: folder.mediaId, folderTitle: folder.title);
-    if (!mounted) return;
-    setState(() => _queueing = false);
+  Future<void> _playFolder(
+    FavoriteFolder folder, {
+    FavoriteVideo? start,
+  }) async {
+    if (_playing) return;
+    setState(() => _playing = true);
+    try {
+      await ref
+          .read(libraryActionsProvider)
+          .playFavoriteFolder(
+            mediaId: folder.mediaId,
+            folderTitle: folder.title,
+            startBvid: start?.bvid,
+            startAid: start?.aid,
+          );
+    } finally {
+      if (mounted) setState(() => _playing = false);
+    }
+  }
+
+  Future<void> _playFavoriteFromList(
+    FavoriteFolder folder,
+    List<FavoriteVideo> videos,
+    int index,
+  ) async {
+    if (_playing) return;
+    setState(() => _playing = true);
+    try {
+      await ref
+          .read(libraryActionsProvider)
+          .playFavoriteVideos(
+            videos,
+            favoriteFolderId: folder.mediaId,
+            startIndex: index,
+          );
+    } finally {
+      if (mounted) setState(() => _playing = false);
+    }
   }
 
   @override
@@ -177,20 +207,20 @@ class _BilibiliFavoritesViewState
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton.tonalIcon(
-                      onPressed: _queueing || state.items.isEmpty
+                      onPressed: _playing || state.items.isEmpty
                           ? null
-                          : () => _replaceQueue(selectedFolder),
-                      icon: _queueing
+                          : () => _playFolder(selectedFolder),
+                      icon: _playing
                           ? const SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.playlist_play_rounded, size: 20),
-                      label: const Text('覆盖播放队列'),
+                      label: const Text('播放全部'),
                     ),
                     Text(
-                      '用整个收藏夹替换当前播放队列并开始播放',
+                      '从第一首开始播放整个收藏夹（替换当前队列）',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
@@ -224,6 +254,12 @@ class _BilibiliFavoritesViewState
                             return _FavoriteVideoTile(
                               video: state.items[index],
                               folderId: selectedFolder.mediaId,
+                              busy: _playing,
+                              onPlay: () => _playFavoriteFromList(
+                                selectedFolder,
+                                state.items,
+                                index,
+                              ),
                             );
                           },
                         ),
@@ -238,10 +274,17 @@ class _BilibiliFavoritesViewState
 }
 
 class _FavoriteVideoTile extends ConsumerWidget {
-  const _FavoriteVideoTile({required this.video, required this.folderId});
+  const _FavoriteVideoTile({
+    required this.video,
+    required this.folderId,
+    required this.busy,
+    required this.onPlay,
+  });
 
   final FavoriteVideo video;
   final int folderId;
+  final bool busy;
+  final VoidCallback onPlay;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -249,27 +292,14 @@ class _FavoriteVideoTile extends ConsumerWidget {
     final tasks = ref.watch(cacheControllerProvider);
     final task = _cacheTaskForVideo(tasks, video);
     final routeId = video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}';
-    final localAudio =
-        video.audioPath != null &&
-        video.audioPath!.isNotEmpty &&
-        File(video.audioPath!).existsSync();
-    final cached =
-        task?.status == CacheStatus.completed || localAudio;
-
     return LibraryListTile(
       coverUrl: video.coverUrl,
       coverPath: video.coverPath,
       title: video.title.isEmpty ? '未命名视频' : video.title,
       subtitle: '${video.author} · ${_formatDuration(video.durationSeconds)}',
-      onTap: () async {
-        if (cached) {
-          await actions.playFavoriteVideo(
-            video,
-            favoriteFolderId: folderId,
-          );
-          return;
-        }
-        context.push('/video/$routeId');
+      onTap: () {
+        if (busy) return;
+        onPlay();
       },
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -281,6 +311,7 @@ class _FavoriteVideoTile extends ConsumerWidget {
                 _handleAction(context, actions, value, routeId, folderId),
             itemBuilder: (context) => const [
               PopupMenuItem(value: 'play', child: Text('立即播放')),
+              PopupMenuItem(value: 'next', child: Text('下一首播放')),
               PopupMenuItem(value: 'queue', child: Text('加入队列')),
               PopupMenuItem(value: 'detail', child: Text('查看详情')),
             ],
@@ -305,6 +336,13 @@ class _FavoriteVideoTile extends ConsumerWidget {
     switch (action) {
       case 'play':
         await actions.playFavoriteVideo(video, favoriteFolderId: folderId);
+      case 'next':
+        await actions.enqueueEntry(
+          bvid: video.bvid,
+          aid: video.aid,
+          favoriteFolderId: folderId,
+          playNext: true,
+        );
       case 'queue':
         await actions.enqueueEntry(
           bvid: video.bvid,
@@ -336,8 +374,7 @@ class _CacheButton extends ConsumerWidget {
         video.audioPath != null &&
         video.audioPath!.isNotEmpty &&
         File(video.audioPath!).existsSync();
-    if (current == null &&
-        !(localAudio && video.audioPath != null)) {
+    if (current == null && !(localAudio && video.audioPath != null)) {
       return IconButton(
         tooltip: '缓存到本地（离线播放）',
         onPressed: () => _startCache(context, ref),

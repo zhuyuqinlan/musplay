@@ -45,18 +45,39 @@ class _QueuePanelBodyState extends ConsumerState<QueuePanelBody> {
   /// 列表项的 GlobalKey，用于自动滚动到当前曲目。
   final _itemKeys = <String, GlobalKey>{};
 
+  /// 上一次已知的当前曲目 ID；仅在其变化时自动滚动，避免播放进度更新
+  /// 反复触发 ensureVisible 与用户滚动“打架”。
+  String? _lastCurrentId;
+  bool _ensureScheduled = false;
+
   @override
   void initState() {
     super.initState();
-    // 当前曲目变化时自动滚动到可见位置。
+    _lastCurrentId = ref
+        .read(playbackCoordinatorProvider)
+        .state
+        .currentItem
+        ?.id;
     ref.listenManual(playerStateProvider, (previous, next) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _ensureCurrentVisible(),
-      );
+      final currentId = ref
+          .read(playbackCoordinatorProvider)
+          .state
+          .currentItem
+          ?.id;
+      if (currentId == _lastCurrentId) return;
+      _lastCurrentId = currentId;
+      _scheduleEnsureCurrentVisible();
     });
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _ensureCurrentVisible(),
-    );
+    _scheduleEnsureCurrentVisible();
+  }
+
+  void _scheduleEnsureCurrentVisible() {
+    if (_ensureScheduled) return;
+    _ensureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensureScheduled = false;
+      _ensureCurrentVisible();
+    });
   }
 
   void _ensureCurrentVisible() {
@@ -131,9 +152,7 @@ class _QueuePanelBodyState extends ConsumerState<QueuePanelBody> {
                       current: index == state.currentIndex,
                       playing: state.isPlaying,
                       onPlay: () => binding.playAt(index),
-                      onRemove: index == state.currentIndex
-                          ? null
-                          : () => binding.removeAt(index),
+                      onRemove: () => binding.removeAt(index),
                     );
                   },
                 ),
@@ -143,7 +162,7 @@ class _QueuePanelBodyState extends ConsumerState<QueuePanelBody> {
   }
 }
 
-/// 单个队列项：标题、UP 主 · 音质、正在播放音柱、移除按钮。
+/// 单个队列项：标题、UP 主、正在播放音柱、移除按钮。
 class _QueueTile extends StatefulWidget {
   const _QueueTile({
     super.key,
@@ -159,8 +178,8 @@ class _QueueTile extends StatefulWidget {
   final bool playing;
   final VoidCallback onPlay;
 
-  /// 为 null 表示当前曲目不可移除（tooltip「正在播放」）。
-  final VoidCallback? onRemove;
+  /// 移除该队列项；移除当前曲目时会自动切到下一首。
+  final VoidCallback onRemove;
 
   @override
   State<_QueueTile> createState() => _QueueTileState();
@@ -175,7 +194,6 @@ class _QueueTileState extends State<_QueueTile> {
     final colorScheme = theme.colorScheme;
     final appColors = context.appColors;
     final item = widget.item;
-    final removable = widget.onRemove != null;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -221,9 +239,8 @@ class _QueueTileState extends State<_QueueTile> {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        // 音质用 bodySmall 跟在 UP 主之后，不做胶囊。
                         Text(
-                          '${item.author} · ${item.qualityLabel}',
+                          item.author.isEmpty ? '未知 UP 主' : item.author,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -242,13 +259,13 @@ class _QueueTileState extends State<_QueueTile> {
                       ? const _EqualizerBars()
                       : null,
                 ),
-                // 移除按钮默认隐藏，悬停时显示；当前曲目禁用。
+                // 移除按钮默认隐藏，悬停时显示。
                 AnimatedOpacity(
                   duration: AppTokens.durationFast,
                   opacity: _hovered || widget.current ? 1 : 0,
                   child: IconButton(
-                    tooltip: widget.current ? '正在播放' : '移除',
-                    onPressed: removable ? () => widget.onRemove!() : null,
+                    tooltip: '移除',
+                    onPressed: widget.onRemove,
                     iconSize: 18,
                     color: colorScheme.onSurfaceVariant,
                     icon: const Icon(Icons.close_rounded),
@@ -346,7 +363,7 @@ class _EmptyQueue extends StatelessWidget {
             Text('队列是空的', style: theme.textTheme.titleMedium),
             const SizedBox(height: AppTokens.space1),
             Text(
-              '在视频详情页点「加入队列」',
+              '在列表或视频详情页点「加入队列」',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,

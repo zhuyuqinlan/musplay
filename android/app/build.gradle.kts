@@ -31,9 +31,10 @@ android {
         versionName = flutter.versionName
     }
 
+    val hasReleaseSigning = keystorePropertiesFile.exists()
     signingConfigs {
         create("release") {
-            if (keystorePropertiesFile.exists()) {
+            if (hasReleaseSigning) {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
                 storeFile = file(keystoreProperties["storeFile"] as String)
@@ -43,8 +44,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 配置了 release 签名时 debug 也复用同一签名，避免同一设备上
+            // debug / release APK 切换时因签名不一致被迫卸载并丢失数据。
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
                 // 本地未配置 release keystore 时退回 debug 签名，便于调试；

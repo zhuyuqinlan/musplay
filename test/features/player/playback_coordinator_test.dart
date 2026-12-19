@@ -43,7 +43,6 @@ PlaybackItem _item(String id) {
     aid: 1,
     cid: 100,
     duration: const Duration(seconds: 200),
-    preferredStreamId: 30280,
   );
 }
 
@@ -497,49 +496,51 @@ void main() {
       expect(coordinator.state.status, PlayerStatus.playing);
     });
 
-    test('默认同步解析到的最佳音质并支持切换音质保持进度', () async {
-      final localEngine = FakeAudioEngine();
-      final item = PlaybackItem(
-        id: 'quality-track',
-        title: '音质测试',
-        author: 'UP 主',
-        coverUrl: '',
-        bvid: 'BV1',
-        aid: 1,
-        cid: 2,
-        duration: const Duration(seconds: 200),
+    test('playNext 将已在队列中的曲目移动到当前曲目之后', () async {
+      await coordinator.playQueue([_item('1'), _item('2'), _item('3')]);
+      await _flush();
+      expect(coordinator.state.currentItem?.id, '1');
+
+      expect(await coordinator.addToQueue(_item('3'), playNext: true), isTrue);
+      expect(coordinator.state.queue.map((e) => e.id).toList(), [
+        '1',
+        '3',
+        '2',
+      ]);
+      expect(coordinator.state.currentItem?.id, '1');
+      // 当前曲目本身不可重复设为下一首
+      expect(await coordinator.addToQueue(_item('1'), playNext: true), isFalse);
+    });
+
+    test('随机播放时 playNext 插入曲目仍紧跟在当前曲目之后', () async {
+      final items = [for (var i = 0; i < 5; i++) _item('$i')];
+      await coordinator.playQueue(items, startIndex: 2);
+      await _flush();
+      coordinator.setShuffle(true);
+      expect(await coordinator.addToQueue(_item('x'), playNext: true), isTrue);
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentItem?.id, 'x');
+    });
+
+    test('初始加载失败时自动跳过坏曲目', () async {
+      final localEngine = FakeAudioEngine(
+        failingUrls: {'https://cdn.example/1.m4s'},
       );
-      final best = _stream(
-        baseUrl: 'https://cdn.example/flac.m4s',
-        id: 30251,
-        source: AudioSource.flac,
-      );
-      final lower = _stream(baseUrl: 'https://cdn.example/192.m4s', id: 30280);
       final local = PlaybackCoordinator(
         engine: localEngine,
-        resolveStream: (item, {forceRefresh = false}) async {
-          if (item.preferredStreamId == lower.id) return lower;
-          return best;
-        },
+        retryDelay: Duration.zero,
+        resolveStream: (item, {forceRefresh = false}) async =>
+            _stream(baseUrl: 'https://cdn.example/${item.id}.m4s'),
       );
       addTearDown(local.dispose);
 
-      await local.playItem(item);
-      await _flush();
-      expect(local.state.currentItem?.preferredStreamId, 30251);
-      expect(local.state.currentItem?.qualityLabel, 'Hi-Res 无损');
-      expect(localEngine.loadedUrls.last, 'https://cdn.example/flac.m4s');
-
-      await local.seek(const Duration(seconds: 42));
-      await _flush();
-      await local.setPreferredStream(lower);
+      await local.playQueue([_item('1'), _item('2')]);
       await _flush();
 
-      expect(local.state.currentItem?.preferredStreamId, 30280);
-      expect(local.state.currentItem?.qualityLabel, '192K');
-      expect(localEngine.loadedUrls.last, 'https://cdn.example/192.m4s');
-      expect(local.state.position, const Duration(seconds: 42));
-      expect(local.state.isPlaying, isTrue);
+      expect(local.state.currentItem?.id, '2');
+      expect(local.state.status, PlayerStatus.playing);
+      expect(local.state.errorMessage, isNull);
     });
 
     test('随机播放保持当前曲目且遍历整个队列', () async {

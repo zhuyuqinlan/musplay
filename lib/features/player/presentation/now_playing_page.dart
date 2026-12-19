@@ -4,9 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_tokens.dart';
-import '../../../core/utils/breakpoints.dart';
-import '../../../data/models/audio_stream.dart';
-import '../application/player_providers.dart';
 import 'player_binding.dart';
 import 'widgets/player_bar.dart' show formatClock;
 import 'widgets/player_controls.dart';
@@ -14,27 +11,22 @@ import 'widgets/player_cover.dart';
 import 'widgets/player_progress.dart';
 import 'widgets/video_comments_panel.dart';
 
-/// 全屏播放页内容（docs/design.md 8.2）。
+/// 移动端全屏播放页（docs/design.md 8.2）。
 ///
-/// 纯展示：桌面端由外壳以内容区覆盖层承载，移动端由 [openNowPlayingPage]
-/// 以根路由 push 承载，两种方式复用本组件。
+/// 纯展示：由移动外壳以根路由 push 承载，桌面端只保留底部播放栏。
 /// 「电台」取向：大面积留白 + 一枚清晰的封面 + 一条精确的进度条，不做模糊铺底。
 class NowPlayingView extends ConsumerStatefulWidget {
   const NowPlayingView({
     super.key,
     required this.onClose,
     required this.onOpenQueue,
-    this.compact,
   });
 
-  /// 返回 / 收起。
+  /// 返回。
   final VoidCallback onClose;
 
-  /// 打开队列面板（由外壳决定是桌面侧栏还是移动 Sheet）。
+  /// 打开队列面板（由外壳决定以底部 Sheet 承载）。
   final VoidCallback onOpenQueue;
-
-  /// 是否为紧凑（移动）布局；为 null 时按宽度自动判断。
-  final bool? compact;
 
   @override
   ConsumerState<NowPlayingView> createState() => _NowPlayingViewState();
@@ -60,25 +52,11 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final width = MediaQuery.sizeOf(context).width;
-    final compact = widget.compact ?? AppBreakpoints.isCompact(width);
 
     // 播放错误时控制行仅保留上一首/下一首，便于跳过坏曲目。
     final showSecondaryControls = !binding.hasError;
 
-    final streamsAsync = item == null || item.isLocal || !compact
-        ? null
-        : ref.watch(
-            playbackStreamsProvider((
-              bvid: item.bvid,
-              aid: item.aid,
-              cid: item.cid,
-            )),
-          );
-    final availableStreams = streamsAsync?.value ?? const <AudioStream>[];
-
-    final coverSize = compact
-        ? (width - 2 * AppTokens.space8).clamp(0.0, 360.0)
-        : AppTokens.coverXl;
+    final coverSize = (width - 2 * AppTokens.space8).clamp(0.0, 360.0);
     // 唯一允许的「氛围」：封面下方一层极淡的投影，让封面浮起。
     final baseShadow = AppTokens.shadowHigh.first;
     final coverShadow = theme.brightness == Brightness.dark
@@ -110,15 +88,13 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       index: 1,
       revealed: _revealed,
       child: Column(
-        crossAxisAlignment: compact
-            ? CrossAxisAlignment.center
-            : CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
             item?.title ?? '未在播放',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            textAlign: compact ? TextAlign.center : TextAlign.start,
+            textAlign: TextAlign.center,
             style: theme.textTheme.titleLarge?.copyWith(
               color: binding.hasError ? colorScheme.error : null,
             ),
@@ -128,29 +104,19 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
             item?.author ?? '从搜索或视频详情中选择音频开始播放',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            textAlign: compact ? TextAlign.center : TextAlign.start,
+            textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
           ),
-          if (item != null && compact) ...[
+          if (item != null && item.isLocal) ...[
             const SizedBox(height: AppTokens.space2),
-            item.isLocal
-                ? Text(
-                    item.qualityLabel,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  )
-                : PlayerQualitySelector(
-                    label: item.qualityLabel,
-                    streams: availableStreams,
-                    selectedStreamId: item.preferredStreamId,
-                    selectedSource: item.preferredSource,
-                    onSelected: binding.hasError
-                        ? null
-                        : binding.setPreferredStream,
-                  ),
+            Text(
+              '本地文件',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
           if (binding.hasError) ...[
             const SizedBox(height: AppTokens.space4),
@@ -165,7 +131,6 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
-    // 桌面端：歌曲详情页右侧改为只读 B 站评论区，播放控制统一放在底部播放栏。
     final commentsBlock = _Reveal(
       index: 2,
       revealed: _revealed,
@@ -226,7 +191,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
           PlayerPlayButton(
             playing: state.isPlaying,
             loading: state.isBuffering,
-            size: compact ? 56 : AppTokens.playerPlaySizeLg,
+            size: 56,
             onPressed: binding.onTogglePlay,
           ),
           const SizedBox(width: AppTokens.space3),
@@ -268,7 +233,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
             muted: state.volume <= 0,
             onChanged: binding.hasTrack ? binding.setVolume : null,
             onToggleMute: binding.hasTrack ? binding.toggleMute : null,
-            width: compact ? AppTokens.playerVolumeWidth : 160,
+            width: AppTokens.playerVolumeWidth,
           ),
           const SizedBox(width: AppTokens.space2),
           PlayerSpeedButton(
@@ -279,65 +244,41 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       ),
     );
 
-    final pagePadding = compact
-        ? AppTokens.pagePaddingCompact
-        : AppTokens.pagePaddingWide;
-    final body = compact
-        ? Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const SizedBox(height: AppTokens.space6),
-              cover,
-              const SizedBox(height: AppTokens.space6),
-              titleBlock,
-              const SizedBox(height: AppTokens.space6),
-              progressBlock,
-              const SizedBox(height: AppTokens.space6),
-              mainControls,
-              const SizedBox(height: AppTokens.space6),
-              secondaryControls,
-              if (item != null) ...[
-                const SizedBox(height: AppTokens.space6),
-                SizedBox(height: 320, child: commentsBlock),
-              ],
-            ],
-          )
-        : Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(alignment: Alignment.topCenter, child: cover),
-              const SizedBox(width: AppTokens.space10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    titleBlock,
-                    const SizedBox(height: AppTokens.space5),
-                    Expanded(child: commentsBlock),
-                  ],
-                ),
-              ),
-            ],
-          );
+    final pagePadding = AppTokens.pagePaddingCompact;
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        const SizedBox(height: AppTokens.space6),
+        cover,
+        const SizedBox(height: AppTokens.space6),
+        titleBlock,
+        const SizedBox(height: AppTokens.space6),
+        progressBlock,
+        const SizedBox(height: AppTokens.space6),
+        mainControls,
+        const SizedBox(height: AppTokens.space6),
+        secondaryControls,
+        if (item != null) ...[
+          const SizedBox(height: AppTokens.space6),
+          SizedBox(height: 320, child: commentsBlock),
+        ],
+      ],
+    );
 
     return Scaffold(
       body: Stack(
         children: [
-          // 顶栏：左侧「收起」。
+          // 顶栏：左侧「返回」。
           Positioned(
             top: 0,
             left: 0,
             child: SafeArea(
               bottom: false,
               child: IconButton(
-                tooltip: compact ? '返回' : '收起',
+                tooltip: '返回',
                 onPressed: widget.onClose,
-                icon: Icon(
-                  compact
-                      ? Icons.arrow_back_rounded
-                      : Icons.expand_more_rounded,
-                ),
+                icon: const Icon(Icons.arrow_back_rounded),
               ),
             ),
           ),
@@ -348,7 +289,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               pagePadding,
               pagePadding,
             ),
-            child: compact ? SingleChildScrollView(child: body) : body,
+            child: SingleChildScrollView(child: body),
           ),
         ],
       ),

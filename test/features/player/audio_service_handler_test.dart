@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/data/models/audio_stream.dart';
 import 'package:musplay/features/player/application/playback_coordinator.dart';
+import 'package:musplay/features/player/domain/audio_engine.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
 import 'package:musplay/features/player/domain/player_state.dart';
 import 'package:musplay/features/player/infrastructure/audio_service_handler.dart';
@@ -59,13 +62,23 @@ void main() {
 
     expect(handler.mediaItem.value?.title, '第一首');
     expect(handler.mediaItem.value?.artist, 'UP 主');
+    expect(handler.mediaItem.value?.displayTitle, '第一首');
+    expect(handler.mediaItem.value?.displaySubtitle, 'UP 主');
     expect(
       handler.mediaItem.value?.artUri,
       Uri.parse('https://i0.hdslb.com/cover.jpg'),
     );
+    expect(
+      handler.mediaItem.value?.artHeaders?['Referer'],
+      'https://www.bilibili.com/',
+    );
     expect(handler.queue.value.map((e) => e.title).toList(), ['第一首', '第二首']);
     expect(handler.playbackState.value.playing, isTrue);
-    expect(handler.playbackState.value.controls, contains(MediaControl.pause));
+    expect(handler.playbackState.value.controls, [
+      MediaControl.skipToPrevious,
+      MediaControl.pause,
+      MediaControl.skipToNext,
+    ]);
     expect(handler.playbackState.value.queueIndex, 0);
 
     await handler.pause();
@@ -96,5 +109,95 @@ void main() {
     await _flush();
     expect(handler.mediaItem.value, isNull);
     expect(handler.queue.value, isEmpty);
+  });
+
+  test('播放位置更新由系统外推，不重复发布通知状态', () async {
+    final engine = FakeAudioEngine();
+    final coordinator = PlaybackCoordinator(
+      engine: engine,
+      resolveStream: (item, {forceRefresh = false}) async => _stream(),
+    );
+    final handler = MusplayAudioHandler(coordinator);
+    addTearDown(() async {
+      await handler.dispose();
+      await coordinator.dispose();
+    });
+
+    await coordinator.playQueue([_item('1', '第一首'), _item('2', '第二首')]);
+    await _flush();
+
+    final mediaEvents = <MediaItem?>[];
+    final queueEvents = <List<MediaItem>>[];
+    final stateEvents = <PlaybackState>[];
+    final mediaSub = handler.mediaItem.listen(mediaEvents.add);
+    final queueSub = handler.queue.listen(queueEvents.add);
+    final stateSub = handler.playbackState.listen(stateEvents.add);
+    addTearDown(() async {
+      await mediaSub.cancel();
+      await queueSub.cancel();
+      await stateSub.cancel();
+    });
+    await _flush();
+    mediaEvents.clear();
+    queueEvents.clear();
+    stateEvents.clear();
+
+    // 正常进度回调：系统可按 updateTime 外推，不应重新发布媒体项 / 队列 / 状态。
+    engine.emit(
+      const AudioEngineState(
+        status: AudioEngineStatus.ready,
+        playing: true,
+        position: Duration(milliseconds: 100),
+        duration: Duration(seconds: 200),
+      ),
+    );
+    await _flush();
+    expect(mediaEvents, isEmpty);
+    expect(queueEvents, isEmpty);
+    expect(stateEvents, isEmpty);
+
+    // seek 属于明显跳变，需要同步给系统媒体控制。
+    await coordinator.seek(const Duration(seconds: 42));
+    await _flush();
+    expect(mediaEvents, isEmpty);
+    expect(queueEvents, isEmpty);
+    expect(stateEvents, hasLength(1));
+    expect(stateEvents.single.updatePosition, const Duration(seconds: 42));
+  });
+
+  test('本地缓存封面优先作为通知封面且不需要网络请求头', () async {
+    final directory = Directory.systemTemp.createTempSync('musplay-art-');
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+    final cover = File('${directory.path}/cover.png')..writeAsBytesSync([1, 2]);
+    final engine = FakeAudioEngine();
+    final coordinator = PlaybackCoordinator(
+      engine: engine,
+      resolveStream: (item, {forceRefresh = false}) async => _stream(),
+    );
+    final handler = MusplayAudioHandler(coordinator);
+    addTearDown(() async {
+      await handler.dispose();
+      await coordinator.dispose();
+    });
+
+    final item = PlaybackItem(
+      id: 'local-cover',
+      title: '本地封面曲目',
+      author: '',
+      coverUrl: 'https://i0.hdslb.com/remote.jpg',
+      coverPath: cover.path,
+      bvid: 'BV1',
+      aid: 1,
+      cid: 100,
+      duration: const Duration(seconds: 200),
+    );
+    await coordinator.playQueue([item]);
+    await _flush();
+
+    expect(handler.mediaItem.value?.artUri, Uri.file(cover.path));
+    expect(handler.mediaItem.value?.artHeaders, isNull);
+    expect(handler.mediaItem.value?.displaySubtitle, '未知 UP 主');
   });
 }

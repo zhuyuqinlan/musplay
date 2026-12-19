@@ -7,12 +7,10 @@ import '../../app/theme/app_tokens.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/bilibili_constants.dart';
 import '../../core/utils/breakpoints.dart';
-import '../../data/models/audio_stream.dart';
 import '../../data/models/auth_state.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/presentation/login_page.dart';
 import '../../features/auth/presentation/logout_confirm.dart';
-import '../../features/player/application/player_providers.dart';
 import '../../features/player/presentation/now_playing_page.dart';
 import '../../features/player/presentation/player_binding.dart';
 import '../../features/player/presentation/queue_panel.dart';
@@ -38,10 +36,10 @@ class AppShell extends ConsumerWidget {
   }
 }
 
-/// 桌面外壳：侧边栏 + (内容区 / 全屏播放页 / 队列面板) + 播放栏。
+/// 桌面外壳：侧边栏 + (内容区 / 队列面板) + 播放栏。
 ///
-/// 全屏播放页与队列面板都以 Stack 覆盖层的形式叠在内容区之上，
-/// 播放栏始终可见可操作，关闭时视觉上「落回」播放栏。
+/// 队列面板以 Stack 覆盖层叠在内容区之上，播放栏始终可见可操作；
+/// 桌面端不再提供全屏歌曲详情页，播放控制统一放在播放栏。
 class _DesktopShell extends ConsumerStatefulWidget {
   const _DesktopShell({required this.navigationShell});
 
@@ -52,40 +50,24 @@ class _DesktopShell extends ConsumerStatefulWidget {
 }
 
 class _DesktopShellState extends ConsumerState<_DesktopShell> {
-  bool _fullscreenOpen = false;
   bool _queueOpen = false;
-
-  void _openFullscreen() => setState(() => _fullscreenOpen = true);
-
-  void _closeFullscreen() => setState(() => _fullscreenOpen = false);
 
   void _toggleQueue() => setState(() => _queueOpen = !_queueOpen);
 
-  /// 点击侧边导航时收起歌曲详情页与队列面板，并回到对应页面。
+  /// 点击侧边导航时收起队列面板并回到对应页面。
   void _closeOverlaysForNavigation() {
-    if (!_fullscreenOpen && !_queueOpen) return;
-    setState(() {
-      _fullscreenOpen = false;
-      _queueOpen = false;
-    });
+    if (!_queueOpen) return;
+    setState(() => _queueOpen = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    // 覆盖层级（自下而上）：内容区 → 全屏播放页 → 点击遮罩 → 队列面板。
-    // 队列面板位于最上层，这样在全屏播放页内点「队列」也能看到。
+    // 覆盖层级（自下而上）：内容区 → 点击遮罩 → 队列面板。
     final content = Stack(
       children: [
         widget.navigationShell,
-        if (_fullscreenOpen)
-          Positioned.fill(
-            child: NowPlayingView(
-              onClose: _closeFullscreen,
-              onOpenQueue: _toggleQueue,
-            ),
-          ),
         if (_queueOpen)
           Positioned.fill(
             child: GestureDetector(
@@ -122,10 +104,7 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
             child: Column(
               children: [
                 Expanded(child: content),
-                _PlayerBarHost(
-                  onOpenFullscreen: _openFullscreen,
-                  onOpenQueue: _toggleQueue,
-                ),
+                _PlayerBarHost(onOpenQueue: _toggleQueue),
               ],
             ),
           ),
@@ -133,7 +112,6 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
       ),
     );
   }
-
 }
 
 /// 桌面右侧 360px 队列面板容器：从右缘滑入 200ms，左侧 1px 描边分隔，无阴影。
@@ -166,12 +144,8 @@ class _QueuePanelSurface extends StatelessWidget {
 
 /// 桌面播放栏：接入真实播放状态与控制器。
 class _PlayerBarHost extends ConsumerWidget {
-  const _PlayerBarHost({
-    required this.onOpenFullscreen,
-    required this.onOpenQueue,
-  });
+  const _PlayerBarHost({required this.onOpenQueue});
 
-  final VoidCallback onOpenFullscreen;
   final VoidCallback onOpenQueue;
 
   @override
@@ -179,16 +153,6 @@ class _PlayerBarHost extends ConsumerWidget {
     final binding = watchPlayerBinding(ref);
     final state = binding.state;
     final item = state.currentItem;
-    final streamsAsync = item == null || item.isLocal
-        ? null
-        : ref.watch(
-            playbackStreamsProvider((
-              bvid: item.bvid,
-              aid: item.aid,
-              cid: item.cid,
-            )),
-          );
-    final streams = streamsAsync?.value ?? const <AudioStream>[];
 
     return PlayerBar(
       title: item?.title,
@@ -205,11 +169,9 @@ class _PlayerBarHost extends ConsumerWidget {
       speed: state.speed,
       shuffle: state.shuffle,
       repeat: binding.repeatMode,
-      qualityLabel: item == null || item.isLocal ? null : item.qualityLabel,
-      qualityStreams: streams,
-      selectedStreamId: item?.preferredStreamId,
-      selectedSource: item?.preferredSource,
       queueCount: state.queue.length,
+      errorMessage: state.errorMessage,
+      onRetry: binding.hasError ? binding.onRetry : null,
       onTogglePlay: binding.onTogglePlay,
       onPrevious: binding.onPrevious,
       onNext: binding.onNext,
@@ -218,20 +180,13 @@ class _PlayerBarHost extends ConsumerWidget {
       onToggleMute: binding.hasTrack ? binding.toggleMute : null,
       onSpeedChanged: binding.hasTrack ? binding.setSpeed : null,
       onPlaybackModeChanged: binding.onPlaybackModeChanged,
-      onStreamSelected: binding.hasTrack && !binding.hasError
-          ? binding.setPreferredStream
-          : null,
       onOpenQueue: binding.hasTrack ? onOpenQueue : null,
-      onOpenFullscreen: binding.hasTrack ? onOpenFullscreen : null,
     );
   }
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({
-    required this.navigationShell,
-    required this.onCloseOverlay,
-  });
+  const _Sidebar({required this.navigationShell, required this.onCloseOverlay});
 
   final StatefulNavigationShell navigationShell;
   final VoidCallback onCloseOverlay;
@@ -643,7 +598,6 @@ class _MobileShell extends ConsumerWidget {
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (context) => NowPlayingView(
-          compact: true,
           onClose: () => Navigator.of(context).pop(),
           onOpenQueue: () => openQueueSheet(context),
         ),
@@ -677,6 +631,8 @@ class _MobileShell extends ConsumerWidget {
               loading: state.isBuffering,
               position: state.position,
               duration: state.duration,
+              errorMessage: state.errorMessage,
+              onRetry: binding.hasError ? binding.onRetry : null,
               onTogglePlay: binding.onTogglePlay,
               onNext: binding.onNext,
               onOpenFullscreen: () => _openNowPlaying(context, ref),

@@ -428,7 +428,7 @@ void main() {
     expect(itemsRequested, isFalse);
   });
 
-  testWidgets('收藏夹页一键用整个收藏夹覆盖播放队列', (tester) async {
+  testWidgets('收藏夹页播放全部并从点击曲目继续播放当前列表', (tester) async {
     final secureStore = MemoryKeyValueStore();
     await secureStore.write(
       'bilibili.cookies',
@@ -560,10 +560,10 @@ void main() {
       secureStore: secureStore,
       dio: createBilibiliDio(adapter: adapter),
     );
-    expect(find.text('覆盖播放队列'), findsOneWidget);
-    expect(find.textContaining('用整个收藏夹替换当前播放队列'), findsOneWidget);
+    expect(find.text('播放全部'), findsOneWidget);
+    expect(find.textContaining('从第一首开始播放整个收藏夹'), findsOneWidget);
 
-    await tester.tap(find.text('覆盖播放队列'));
+    await tester.tap(find.text('播放全部'));
     await tester.pumpAndSettle();
 
     final coordinator = container.read(playbackCoordinatorProvider);
@@ -574,7 +574,60 @@ void main() {
     ]);
     expect(coordinator.state.currentItem?.title, '第一首');
     expect(requestedPages, [1, 1, 2]);
-    // 成功覆盖播放队列后不显示 SnackBar 提示
+    // 成功播放后不显示 SnackBar 提示
     expect(find.byType(SnackBar), findsNothing);
+
+    // 点击列表中的歌曲：以当前已加载列表为队列，并从该曲目开始播放。
+    await tester.tap(find.text('第二首'));
+    await tester.pumpAndSettle();
+    expect(coordinator.state.queue.map((item) => item.title).toList(), [
+      '第一首',
+      '第二首',
+    ]);
+    expect(coordinator.state.currentItem?.title, '第二首');
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('点击最近播放条目以当前列表为队列并从该条目开始播放', (tester) async {
+    final recent = [
+      {
+        'track': {
+          'id': 'a',
+          'title': '最近第一首',
+          'author': 'UP 主',
+          'coverUrl': '',
+          'bvid': 'BVa',
+          'aid': 1,
+          'cid': 2,
+          'durationMs': 60000,
+        },
+        'playedAtMs': 1700000000000,
+      },
+      {
+        'track': {
+          'id': 'b',
+          'title': '最近第二首',
+          'author': 'UP 主',
+          'coverUrl': '',
+          'bvid': 'BVb',
+          'aid': 3,
+          'cid': 4,
+          'durationMs': 70000,
+        },
+        'playedAtMs': 1699999990000,
+      },
+    ];
+    final container = await _pumpPage(
+      tester,
+      const HistoryPage(),
+      initial: {'library.recent': jsonEncode(recent)},
+    );
+
+    await tester.tap(find.text('最近第二首'));
+    await tester.pumpAndSettle();
+
+    final coordinator = container.read(playbackCoordinatorProvider);
+    expect(coordinator.state.queue.map((item) => item.id).toList(), ['a', 'b']);
+    expect(coordinator.state.currentItem?.id, 'b');
   });
 }
