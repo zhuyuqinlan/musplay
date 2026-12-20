@@ -37,13 +37,13 @@ class _FakeAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  test('视频评论接口解析评论、楼中楼预览与分页参数', () async {
+  test('视频评论接口解析评论、楼中楼预览与游标分页参数', () async {
     final adapter = _FakeAdapter((options) {
-      if (options.uri.path == '/x/v2/reply') {
+      if (options.uri.path == '/x/v2/reply/main') {
         return _json({
           'code': 0,
           'data': {
-            'page': {'num': 2, 'size': 2, 'count': 5},
+            'cursor': {'is_end': false, 'next': 12, 'all_count': 5},
             'replies': [
               {
                 'rpid': 1001,
@@ -80,14 +80,13 @@ void main() {
 
     final page = await api.fetchVideoComments(
       aid: 170001,
-      page: 2,
+      cursor: 10,
       pageSize: 2,
     );
 
-    expect(page.page, 2);
-    expect(page.pageSize, 2);
     expect(page.total, 5);
     expect(page.hasMore, isTrue);
+    expect(page.nextCursor, 12);
     expect(page.items, hasLength(1));
     final comment = page.items.single;
     expect(comment.rpid, 1001);
@@ -102,9 +101,11 @@ void main() {
     expect(comment.replies.single.replies, isEmpty);
 
     final request = adapter.requests.single;
+    expect(request.uri.path, '/x/v2/reply/main');
     expect(request.queryParameters['type'], 1);
     expect(request.queryParameters['oid'], 170001);
-    expect(request.queryParameters['pn'], 2);
+    expect(request.queryParameters['mode'], 3);
+    expect(request.queryParameters['next'], 10);
     expect(request.queryParameters['ps'], 2);
   });
 
@@ -113,7 +114,7 @@ void main() {
       return _json({
         'code': 0,
         'data': {
-          'page': {'num': 1, 'size': 20, 'count': 0},
+          'cursor': {'is_end': true, 'next': 0, 'all_count': 0},
           'replies': null,
         },
       });

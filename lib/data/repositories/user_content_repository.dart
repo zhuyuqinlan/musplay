@@ -13,8 +13,8 @@ class UserContentRepository {
     int pageSize = 30,
   }) => api.fetchSpaceVideos(mid: mid, page: page, pageSize: pageSize);
 
-  Future<List<FavoriteFolder>> getFavoriteFolders(int mid) =>
-      api.fetchFavoriteFolders(mid: mid);
+  Future<List<FavoriteFolder>> getFavoriteFolders(int mid, {int? aid}) =>
+      api.fetchFavoriteFolders(mid: mid, aid: aid);
 
   Future<FavoriteItemsPage> getFavoriteItems(
     int mediaId, {
@@ -30,6 +30,11 @@ class UserContentRepository {
     required int aid,
     required List<int> mediaIds,
   }) => api.addFavorite(aid: aid, mediaIds: mediaIds);
+
+  Future<void> removeFavorite({
+    required int aid,
+    required int mediaId,
+  }) => api.removeFavorite(aid: aid, mediaId: mediaId);
 
   Future<BilibiliHistoryPage> getHistory({
     int? cursorMax,

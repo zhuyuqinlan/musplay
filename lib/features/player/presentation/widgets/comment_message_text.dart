@@ -67,6 +67,7 @@ class _CommentEmoteImage extends StatelessWidget {
       ),
     );
     if (emote.url.isEmpty) return fallback;
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
     return Semantics(
       label: emote.text,
       child: SizedBox(
@@ -76,6 +77,8 @@ class _CommentEmoteImage extends StatelessWidget {
           emote.url,
           fit: BoxFit.contain,
           headers: BilibiliConstants.streamHeaders,
+          cacheWidth: cacheSize,
+          cacheHeight: cacheSize,
           gaplessPlayback: true,
           errorBuilder: (context, error, stackTrace) => Center(child: fallback),
           loadingBuilder: (context, child, loadingProgress) {

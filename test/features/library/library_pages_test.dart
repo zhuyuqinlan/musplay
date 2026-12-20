@@ -12,6 +12,7 @@ import 'package:musplay/core/network/network_providers.dart';
 import 'package:musplay/core/storage/app_paths.dart';
 import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
+import 'package:musplay/data/data_providers.dart';
 import 'package:musplay/features/favorites/application/favorite_visibility_controller.dart';
 import 'package:musplay/features/favorites/presentation/favorites_page.dart';
 import 'package:musplay/features/history/presentation/history_page.dart';
@@ -38,13 +39,17 @@ class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this.handler);
 
   final ResponseBody Function(RequestOptions options) handler;
+  final List<RequestOptions> requests = [];
 
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => handler(options);
+  ) async {
+    requests.add(options);
+    return handler(options);
+  }
 
   @override
   void close({bool force = false}) {}
@@ -217,6 +222,102 @@ void main() {
     await tester.tap(find.text('Bilibili 历史'));
     await tester.pumpAndSettle();
     expect(find.text('历史视频'), findsOneWidget);
+  });
+
+  testWidgets('收藏夹条目可移出当前收藏夹并同步本地快照', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 1},
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/list') {
+        return _json({
+          'code': 0,
+          'data': {
+            'info': {'title': '默认收藏夹'},
+            'has_more': false,
+            'medias': [
+              {
+                'aid': 170001,
+                'bvid': 'BV1xx411c7mD',
+                'title': '收藏的视频',
+                'duration': 242,
+                'upper': {'mid': 1, 'name': 'UP 主'},
+              },
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/deal') {
+        return _json({'code': 0, 'data': {}});
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    final container = await _pumpPage(
+      tester,
+      const FavoritesPage(),
+      secureStore: secureStore,
+      dio: createBilibiliDio(adapter: adapter),
+    );
+    expect(find.text('收藏的视频'), findsOneWidget);
+    expect(find.text('默认收藏夹 · 1'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移出收藏夹'));
+    await tester.pumpAndSettle();
+    expect(find.text('移出收藏夹？'), findsOneWidget);
+    await tester.tap(find.text('移出'));
+    await tester.pumpAndSettle();
+
+    final removeRequest = adapter.requests.singleWhere(
+      (r) => r.uri.path == '/x/v3/fav/resource/deal' && r.method == 'POST',
+    );
+    expect(removeRequest.data['rid'], 170001);
+    expect(removeRequest.data['type'], 2);
+    expect(removeRequest.data['add_media_ids'], '');
+    expect(removeRequest.data['del_media_ids'], '100');
+    expect(find.text('收藏的视频'), findsNothing);
+    expect(find.text('收藏夹是空的'), findsOneWidget);
+    expect(find.text('默认收藏夹 · 0'), findsOneWidget);
+    final cached = container.read(favoritesCacheRepositoryProvider).load();
+    expect(cached, isNotNull);
+    expect(cached!.folders.single.mediaCount, 0);
+    expect(cached.pages[100]!.items, isEmpty);
   });
 
   testWidgets('设置页列出收藏夹并可隐藏部分收藏夹', (tester) async {

@@ -54,26 +54,31 @@ class VideoApi {
     return List.unmodifiable(suggestions);
   }
 
-  /// 获取视频评论（公开接口，只读浏览，按页码分页）。
+  /// 获取视频评论（公开接口，只读浏览，使用 `/x/v2/reply/main` 游标分页）。
   Future<VideoCommentsPage> fetchVideoComments({
     required int aid,
-    int page = 1,
+    int cursor = 0,
     int pageSize = 20,
   }) async {
     if (aid <= 0) {
       throw const BilibiliApiException('缺少有效的 AV 号');
     }
     final data = await _client.getData(
-      '${BilibiliConstants.apiBase}/x/v2/reply',
-      query: {'type': 1, 'oid': aid, 'sort': 2, 'pn': page, 'ps': pageSize},
+      '${BilibiliConstants.apiBase}/x/v2/reply/main',
+      query: {
+        'type': 1,
+        'oid': aid,
+        'mode': 3,
+        'next': cursor,
+        'ps': pageSize,
+      },
     );
     if (data is! Map) {
       throw const BilibiliParseException('评论接口返回格式异常');
     }
     return VideoCommentsPage.fromData(
       Map<String, dynamic>.from(data),
-      page: page,
-      pageSize: pageSize,
+      fallbackCursor: cursor,
     );
   }
 

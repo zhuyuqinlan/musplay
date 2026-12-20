@@ -3,11 +3,21 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/constants/bilibili_constants.dart';
 import '../application/playback_coordinator.dart';
 import '../domain/playback_item.dart';
 import '../domain/player_state.dart';
+
+/// 下载远程缩略图字节（非收藏夹曲目用临时文件展示后即清理，不保留本地缓存）。
+typedef ArtworkFetcher = Future<List<int>?> Function(
+  Uri uri,
+  Map<String, String> headers,
+);
+
+/// 获取用于存放临时缩略图的目录。
+typedef TempDirectoryProvider = Future<Directory> Function();
 
 /// audio_service 处理器：把系统媒体控制（Android 通知栏 / 锁屏、
 /// Linux MPRIS、Windows SMTC）与 [PlaybackCoordinator] 连接起来。
@@ -16,17 +26,63 @@ import '../domain/player_state.dart';
 /// 根据 `updatePosition` / `speed` / `updateTime` 外推，避免每次位置回调都
 /// 重建通知导致下拉媒体卡片与灵动胶囊抖动。
 class MusplayAudioHandler extends BaseAudioHandler {
-  MusplayAudioHandler(this._coordinator) {
+  MusplayAudioHandler(
+    this._coordinator, {
+    ArtworkFetcher? fetchArtwork,
+    TempDirectoryProvider? tempDirectoryProvider,
+  }) : _fetchArtwork = fetchArtwork ?? _defaultFetchArtwork,
+       _tempDirectoryProvider =
+           tempDirectoryProvider ?? getTemporaryDirectory {
     _publish(_coordinator.state, force: true);
     _subscription = _coordinator.stateStream.listen((state) => _publish(state));
   }
 
   final PlaybackCoordinator _coordinator;
+  final ArtworkFetcher _fetchArtwork;
+  final TempDirectoryProvider _tempDirectoryProvider;
   StreamSubscription<PlayerState>? _subscription;
 
   List<PlaybackItem> _lastQueueItems = const [];
   PlaybackItem? _lastCurrentItem;
   PlaybackState? _lastPlaybackState;
+  int _artworkGeneration = 0;
+  int _artworkFileCounter = 0;
+  bool _disposed = false;
+  final Set<String> _tempArtworkPaths = {};
+  final Map<String, Timer> _tempArtworkTimers = {};
+
+  static Future<List<int>?> _defaultFetchArtwork(
+    Uri uri,
+    Map<String, String> headers,
+  ) async {
+    final client = HttpClient();
+    try {
+      final request = await client
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 10));
+      for (final entry in headers.entries) {
+        request.headers.set(entry.key, entry.value);
+      }
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final bytes = <int>[];
+      await for (final chunk in response.timeout(
+        const Duration(seconds: 10),
+      )) {
+        bytes.addAll(chunk);
+        if (bytes.length > 5 * 1024 * 1024) return null;
+      }
+      return bytes;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   @override
   Future<void> play() => _coordinator.play();
@@ -80,6 +136,11 @@ class MusplayAudioHandler extends BaseAudioHandler {
     if (force || !identical(current, _lastCurrentItem)) {
       _lastCurrentItem = current;
       mediaItem.add(current == null ? null : _toMediaItem(current));
+      if (current == null) {
+        _cancelArtwork();
+      } else {
+        _scheduleArtwork(current);
+      }
     }
 
     final hasItem = state.currentItem != null;
@@ -171,25 +232,121 @@ class MusplayAudioHandler extends BaseAudioHandler {
     return true;
   }
 
-  MediaItem _toMediaItem(PlaybackItem item) {
+  void _cancelArtwork() {
+    _artworkGeneration++;
+  }
+
+  /// 非收藏夹曲目不使用 audio_service 的远程封面磁盘缓存：
+  /// 下载到临时文件供通知 / 系统媒体控件显示，随后清理，仅保留当前所需的最短时间。
+  void _scheduleArtwork(PlaybackItem item) {
+    final generation = ++_artworkGeneration;
+    if (_disposed) return;
+    final localCover = item.coverPath;
+    final hasLocalCover =
+        localCover != null &&
+        localCover.isNotEmpty &&
+        File(localCover).existsSync();
+    if (hasLocalCover || item.favoriteFolderId != null || item.coverUrl.isEmpty) {
+      return;
+    }
+    final uri = Uri.tryParse(item.coverUrl);
+    if (uri == null) return;
+    unawaited(_loadEphemeralArtwork(item, uri, generation));
+  }
+
+  Future<void> _loadEphemeralArtwork(
+    PlaybackItem item,
+    Uri uri,
+    int generation,
+  ) async {
+    final bytes = await _fetchArtwork(uri, BilibiliConstants.streamHeaders);
+    if (_disposed ||
+        generation != _artworkGeneration ||
+        bytes == null ||
+        bytes.isEmpty) {
+      return;
+    }
+    try {
+      final directory = await _tempDirectoryProvider();
+      if (_disposed || generation != _artworkGeneration) return;
+      final path =
+          '${directory.path}${Platform.pathSeparator}'
+          'musplay_cover_${_artworkFileCounter++}.img';
+      final file = File(path);
+      await file.writeAsBytes(bytes, flush: true);
+      if (_disposed || generation != _artworkGeneration) {
+        _deleteTempArtworkFile(path);
+        return;
+      }
+      if (!identical(_coordinator.state.currentItem, item)) {
+        _deleteTempArtworkFile(path);
+        return;
+      }
+      _tempArtworkPaths.add(path);
+      mediaItem.add(_toMediaItem(item, resolvedArtPath: path));
+      _scheduleTempArtworkCleanup(path);
+    } catch (_) {
+      // 封面加载失败不影响播放与通知
+    }
+  }
+
+  void _scheduleTempArtworkCleanup(String path) {
+    _tempArtworkTimers.remove(path)?.cancel();
+    _tempArtworkTimers[path] = Timer(const Duration(seconds: 10), () {
+      _tempArtworkTimers.remove(path);
+      _deleteTempArtworkFile(path);
+    });
+  }
+
+  void _deleteTempArtworkFile(String path) {
+    _tempArtworkPaths.remove(path);
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      // 忽略临时文件清理失败
+    }
+  }
+
+  void _cleanupTempArtwork() {
+    for (final timer in _tempArtworkTimers.values) {
+      timer.cancel();
+    }
+    _tempArtworkTimers.clear();
+    for (final path in List<String>.of(_tempArtworkPaths)) {
+      _deleteTempArtworkFile(path);
+    }
+  }
+
+  MediaItem _toMediaItem(PlaybackItem item, {String? resolvedArtPath}) {
     final displaySubtitle = item.author.isEmpty ? '未知 UP 主' : item.author;
     final localCover = item.coverPath;
     final hasLocalCover =
         localCover != null &&
         localCover.isNotEmpty &&
         File(localCover).existsSync();
-    final remoteUri = item.coverUrl.isEmpty
+    // 收藏夹曲目允许 audio_service 直接缓存远程封面；非收藏夹曲目由
+    // [_loadEphemeralArtwork] 下载到临时文件，不写入持久缩略图缓存。
+    final favoriteRemoteUri =
+        item.favoriteFolderId != null && item.coverUrl.isNotEmpty
+        ? Uri.tryParse(item.coverUrl)
+        : null;
+    final artUri = hasLocalCover
+        ? Uri.file(localCover)
+        : resolvedArtPath != null
+        ? Uri.file(resolvedArtPath)
+        : favoriteRemoteUri;
+    final artHeaders =
+        hasLocalCover || resolvedArtPath != null || favoriteRemoteUri == null
         ? null
-        : Uri.tryParse(item.coverUrl);
+        : BilibiliConstants.streamHeaders;
     return MediaItem(
       id: item.id,
       title: item.title,
       artist: displaySubtitle,
       duration: item.duration,
-      artUri: hasLocalCover ? Uri.file(localCover) : remoteUri,
-      artHeaders: hasLocalCover || remoteUri == null
-          ? null
-          : BilibiliConstants.streamHeaders,
+      artUri: artUri,
+      artHeaders: artHeaders,
       displayTitle: item.title,
       displaySubtitle: displaySubtitle,
       extras: {'bvid': item.bvid, 'aid': item.aid, 'cid': item.cid},
@@ -197,6 +354,10 @@ class MusplayAudioHandler extends BaseAudioHandler {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _artworkGeneration++;
+    _cleanupTempArtwork();
     await _subscription?.cancel();
   }
 }

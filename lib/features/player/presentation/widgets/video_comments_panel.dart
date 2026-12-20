@@ -8,6 +8,89 @@ import '../../../../data/models/video_comment.dart';
 import '../../application/video_comments_controller.dart';
 import 'comment_message_text.dart';
 
+/// 懒加载评论区：滚动到视口附近后才开始请求评论，避免详情页首屏等待评论加载。
+class DeferredVideoCommentsPanel extends StatefulWidget {
+  const DeferredVideoCommentsPanel({super.key, required this.aid});
+
+  final int aid;
+
+  @override
+  State<DeferredVideoCommentsPanel> createState() =>
+      _DeferredVideoCommentsPanelState();
+}
+
+class _DeferredVideoCommentsPanelState
+    extends State<DeferredVideoCommentsPanel> {
+  ScrollPosition? _position;
+  bool _activated = false;
+  bool _checkScheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (!identical(position, _position)) {
+      _position?.removeListener(_checkVisibility);
+      _position = position;
+      _position?.addListener(_checkVisibility);
+    }
+    _scheduleVisibilityCheck();
+  }
+
+  @override
+  void didUpdateWidget(covariant DeferredVideoCommentsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.aid != widget.aid) {
+      _activated = false;
+      _position?.removeListener(_checkVisibility);
+      _position?.addListener(_checkVisibility);
+      _scheduleVisibilityCheck();
+    }
+  }
+
+  @override
+  void dispose() {
+    _position?.removeListener(_checkVisibility);
+    super.dispose();
+  }
+
+  void _scheduleVisibilityCheck() {
+    if (_activated || _checkScheduled) return;
+    _checkScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkScheduled = false;
+      _checkVisibility();
+    });
+  }
+
+  void _checkVisibility() {
+    if (_activated || !mounted || widget.aid <= 0) return;
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.attached) return;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final top = renderObject.localToGlobal(Offset.zero).dy;
+    final bottom = top + renderObject.size.height;
+    if (top < screenHeight + 160 && bottom > -160) {
+      _position?.removeListener(_checkVisibility);
+      setState(() => _activated = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.aid <= 0 || _activated) {
+      return VideoCommentsPanel(aid: widget.aid);
+    }
+    return const _CommentsSurface(
+      child: _CommentsPlaceholder(
+        icon: Icons.forum_outlined,
+        title: '评论',
+        message: '向下滚动加载评论。',
+      ),
+    );
+  }
+}
+
 /// 视频详情页 / 音频播放页的 B 站评论区（只读浏览，不提供点赞 / 回复 / 输入）。
 class VideoCommentsPanel extends ConsumerWidget {
   const VideoCommentsPanel({super.key, required this.aid});
@@ -450,14 +533,24 @@ class _CommentAvatar extends StatelessWidget {
       ),
       child: url.isEmpty
           ? fallback
-          : Image.network(
-              url,
-              fit: BoxFit.cover,
-              headers: BilibiliConstants.streamHeaders,
-              errorBuilder: (context, error, stackTrace) => fallback,
-              loadingBuilder: (context, child, progress) {
-                if (progress == null) return child;
-                return Container(color: colorScheme.surfaceContainerHighest);
+          : Builder(
+              builder: (context) {
+                final cacheSize =
+                    (size * MediaQuery.devicePixelRatioOf(context)).ceil();
+                return Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  headers: BilibiliConstants.streamHeaders,
+                  cacheWidth: cacheSize,
+                  cacheHeight: cacheSize,
+                  errorBuilder: (context, error, stackTrace) => fallback,
+                  loadingBuilder: (context, child, progress) {
+                    if (progress == null) return child;
+                    return Container(
+                      color: colorScheme.surfaceContainerHighest,
+                    );
+                  },
+                );
               },
             ),
     );

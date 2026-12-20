@@ -9,6 +9,7 @@ class FavoriteFolder {
     required this.mediaCount,
     required this.coverUrl,
     this.coverPath,
+    this.containsVideo = false,
   });
 
   final int mediaId;
@@ -19,12 +20,20 @@ class FavoriteFolder {
   /// 本地缓存的封面缩略图文件路径，在线加载时为 null。
   final String? coverPath;
 
-  FavoriteFolder copyWith({String? coverPath}) => FavoriteFolder(
+  /// 按视频 rid 查询收藏夹列表时，该视频是否已在此收藏夹中。
+  final bool containsVideo;
+
+  FavoriteFolder copyWith({
+    String? coverPath,
+    int? mediaCount,
+    bool? containsVideo,
+  }) => FavoriteFolder(
     mediaId: mediaId,
     title: title,
-    mediaCount: mediaCount,
+    mediaCount: mediaCount ?? this.mediaCount,
     coverUrl: coverUrl,
     coverPath: coverPath ?? this.coverPath,
+    containsVideo: containsVideo ?? this.containsVideo,
   );
 
   Map<String, dynamic> toJson() => {
@@ -46,6 +55,7 @@ class FavoriteFolder {
         asString(json['cover'] ?? json['cover_url']),
       ),
       coverPath: coverPath.isEmpty ? null : coverPath,
+      containsVideo: asInt(json['fav_state']) == 1,
     );
   }
 }

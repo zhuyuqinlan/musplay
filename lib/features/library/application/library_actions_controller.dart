@@ -512,6 +512,9 @@ class LibraryActions {
     int? aid,
     int? favoriteFolderId,
   }) async {
+    if (favoriteFolderId == null) {
+      return const ActionResult.failure('仅支持缓存收藏夹中的视频');
+    }
     try {
       final cached = _cachedTrack(bvid: bvid, aid: aid);
       if (cached != null) {

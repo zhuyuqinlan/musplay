@@ -18,6 +18,16 @@ final favoriteFoldersProvider =
           .getFavoriteFolders(auth.user.mid);
     });
 
+/// 指定视频的收藏夹归属（含各收藏夹的 `containsVideo` 状态）。
+final videoFavoriteFoldersProvider = FutureProvider.autoDispose
+    .family<List<FavoriteFolder>, int>((ref, aid) async {
+      final auth = await ref.watch(authControllerProvider.future);
+      if (auth is! AuthLoggedIn || aid <= 0) return const [];
+      return ref
+          .read(userContentRepositoryProvider)
+          .getFavoriteFolders(auth.user.mid, aid: aid);
+    });
+
 /// 收藏夹页面状态。
 class FavoritesState {
   const FavoritesState({
@@ -303,6 +313,57 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
         current.copyWith(loadingMore: false, loadMoreError: error.toString()),
       );
     }
+  }
+
+  bool _sameVideo(FavoriteVideo a, FavoriteVideo b) {
+    if (a.aid > 0 && b.aid > 0) return a.aid == b.aid;
+    if (a.bvid.isNotEmpty && b.bvid.isNotEmpty) return a.bvid == b.bvid;
+    return false;
+  }
+
+  /// 将视频移出指定收藏夹，并同步更新列表、分页缓存与本地快照。
+  Future<void> removeVideo(FavoriteVideo video, {required int folderId}) async {
+    if (video.aid <= 0) {
+      throw const BilibiliParseException('缺少视频 aid，无法移出收藏夹');
+    }
+    await ref
+        .read(userContentRepositoryProvider)
+        .removeFavorite(aid: video.aid, mediaId: folderId);
+
+    FavoriteFolder decrementFolder(FavoriteFolder folder) {
+      if (folder.mediaId != folderId) return folder;
+      return folder.copyWith(
+        mediaCount: folder.mediaCount > 0 ? folder.mediaCount - 1 : 0,
+      );
+    }
+
+    _allFolders = List.unmodifiable(_allFolders.map(decrementFolder));
+    final page = _pages[folderId];
+    if (page != null) {
+      _pages[folderId] = CachedFavoritePage(
+        items: List.unmodifiable(
+          page.items.where((item) => !_sameVideo(item, video)),
+        ),
+        hasMore: page.hasMore,
+        page: page.page,
+      );
+    }
+    final current = state.value;
+    if (current != null) {
+      final items = current.selectedFolderId == folderId
+          ? List<FavoriteVideo>.unmodifiable(
+              current.items.where((item) => !_sameVideo(item, video)),
+            )
+          : current.items;
+      state = AsyncData(
+        current.copyWith(
+          folders: List.unmodifiable(current.folders.map(decrementFolder)),
+          items: items,
+        ),
+      );
+    }
+    await _saveCache(selectedFolderId: _selectedFolderId);
+    ref.invalidate(favoriteFoldersProvider);
   }
 
   Future<void> refresh() async {

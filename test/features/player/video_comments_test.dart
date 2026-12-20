@@ -37,12 +37,12 @@ class _FakeAdapter implements HttpClientAdapter {
 void main() {
   testWidgets('视频评论区只读展示评论、楼中楼预览并支持加载更多', (tester) async {
     final adapter = _FakeAdapter((options) {
-      final page = int.tryParse('${options.queryParameters['pn'] ?? '1'}') ?? 1;
-      if (page == 1) {
+      final cursor = int.tryParse('${options.queryParameters['next'] ?? '0'}') ?? 0;
+      if (cursor == 0) {
         return _json({
           'code': 0,
           'data': {
-            'page': {'num': 1, 'size': 20, 'count': 21},
+            'cursor': {'is_end': false, 'next': 2, 'all_count': 21},
             'replies': [
               {
                 'rpid': 1001,
@@ -88,7 +88,7 @@ void main() {
       return _json({
         'code': 0,
         'data': {
-          'page': {'num': 2, 'size': 20, 'count': 21},
+          'cursor': {'is_end': true, 'next': 3, 'all_count': 21},
           'replies': [
             {
               'rpid': 1003,
@@ -145,6 +145,137 @@ void main() {
 
     expect(find.text('第二页评论'), findsOneWidget);
     expect(find.text('加载更多评论'), findsNothing);
+  });
+
+  testWidgets('评论量很大时游标分页返回空页不会清空总数或头部', (tester) async {
+    final adapter = _FakeAdapter((options) {
+      final cursor = int.tryParse('${options.queryParameters['next'] ?? '0'}') ?? 0;
+      if (cursor == 0) {
+        return _json({
+          'code': 0,
+          'data': {
+            'cursor': {'is_end': false, 'next': 2, 'all_count': 243981},
+            'replies': [
+              {
+                'rpid': 1,
+                'ctime': 1700000000,
+                'like': 1,
+                'rcount': 0,
+                'member': {'mid': 1, 'uname': '热门用户', 'avatar': ''},
+                'content': {'message': '热门评论'},
+              },
+            ],
+          },
+        });
+      }
+      return _json({
+        'code': 0,
+        'data': {
+          'cursor': {'is_end': true, 'next': 0, 'all_count': 0},
+          'replies': [],
+        },
+      });
+    });
+    final container = ProviderContainer(
+      overrides: [
+        secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+        dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 600,
+                height: 480,
+                child: VideoCommentsPanel(aid: 170001),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('共 243981 条'), findsOneWidget);
+    expect(find.text('热门评论'), findsOneWidget);
+    await tester.tap(find.text('加载更多评论'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('共 243981 条'), findsOneWidget);
+    expect(find.text('共 0 条'), findsNothing);
+    expect(find.text('热门评论'), findsOneWidget);
+    expect(find.text('加载更多评论'), findsNothing);
+  });
+
+  testWidgets('懒加载评论区进入视口附近后才请求评论', (tester) async {
+    var commentRequests = 0;
+    final adapter = _FakeAdapter((options) {
+      commentRequests++;
+      return _json({
+        'code': 0,
+        'data': {
+          'cursor': {'is_end': true, 'next': 0, 'all_count': 1},
+          'replies': [
+            {
+              'rpid': 1,
+              'ctime': 1700000000,
+              'like': 1,
+              'rcount': 0,
+              'member': {'mid': 1, 'uname': '懒加载用户', 'avatar': ''},
+              'content': {'message': '懒加载评论'},
+            },
+          ],
+        },
+      });
+    });
+    final container = ProviderContainer(
+      overrides: [
+        secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+        dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  SizedBox(height: 1200),
+                  SizedBox(
+                    height: 420,
+                    child: DeferredVideoCommentsPanel(aid: 170001),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(commentRequests, 0);
+    expect(find.text('向下滚动加载评论。'), findsOneWidget);
+
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -1000),
+    );
+    await tester.pumpAndSettle();
+
+    expect(commentRequests, 1);
+    expect(find.text('懒加载用户'), findsOneWidget);
+    expect(find.text('懒加载评论'), findsOneWidget);
   });
 }
 

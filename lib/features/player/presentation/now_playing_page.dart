@@ -134,7 +134,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     final commentsBlock = _Reveal(
       index: 2,
       revealed: _revealed,
-      child: VideoCommentsPanel(aid: item?.aid ?? 0),
+      child: DeferredVideoCommentsPanel(aid: item?.aid ?? 0),
     );
 
     final progressBlock = _Reveal(

@@ -99,9 +99,10 @@ class CacheController extends Notifier<List<CacheTask>> {
     return null;
   }
 
-  /// 播放入口自动缓存：开始播放时下载音频到所属收藏夹目录，播完前完成落盘。
+  /// 播放入口自动缓存：仅收藏夹来源曲目开始播放时下载音频到所属收藏夹目录，
+  /// 搜索 / 历史 / 空间等非收藏夹曲目不缓存到本地。
   Future<void> autoCachePlayed(PlaybackItem item) async {
-    if (item.isLocal) return;
+    if (item.isLocal || item.favoriteFolderId == null) return;
     final favorites = ref.read(favoritesCacheRepositoryProvider);
     if (cachedTrackFor(bvid: item.bvid, aid: item.aid) != null ||
         favorites.audioPathFor(bvid: item.bvid, aid: item.aid) != null) {
@@ -134,8 +135,10 @@ class CacheController extends Notifier<List<CacheTask>> {
   }
 
   /// 创建缓存任务；相同曲目与音质已存在且未失败时返回 false。
+  ///
+  /// 仅收藏夹来源曲目允许缓存到本地（`favoriteFolderId` 非空）。
   Future<bool> enqueue(PlaybackItem item, AudioStream stream) async {
-    if (item.isLocal) return false;
+    if (item.isLocal || item.favoriteFolderId == null) return false;
     final track = item.toStoredTrack();
     final taskId = '${track.id}|${stream.id}|${stream.source.name}';
     final existing = _byId(taskId);

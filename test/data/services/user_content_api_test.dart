@@ -84,6 +84,7 @@ void main() {
         });
       }
       if (path == '/x/v3/fav/folder/created/list-all') {
+        final rid = '${options.queryParameters['rid'] ?? ''}';
         return _json({
           'code': 0,
           'data': {
@@ -95,6 +96,7 @@ void main() {
                 'title': '默认收藏夹',
                 'media_count': 2,
                 'cover': '//i0.hdslb.com/folder.jpg',
+                'fav_state': rid == '170001' ? 1 : 0,
               },
             ],
           },
@@ -161,6 +163,13 @@ void main() {
     expect(folders.single.mediaId, 100);
     expect(folders.single.title, '默认收藏夹');
     expect(folders.single.coverUrl, 'https://i0.hdslb.com/folder.jpg');
+    expect(folders.single.containsVideo, isFalse);
+
+    final foldersForVideo = await api.fetchFavoriteFolders(
+      mid: 42,
+      aid: 170001,
+    );
+    expect(foldersForVideo.single.containsVideo, isTrue);
 
     final page = await api.fetchFavoriteItems(mediaId: 100, page: 2);
     expect(page.title, '默认收藏夹');
@@ -170,6 +179,7 @@ void main() {
     expect(page.items.single.durationSeconds, 242);
 
     await api.addFavorite(aid: 170001, mediaIds: [100]);
+    await api.removeFavorite(aid: 170002, mediaId: 100);
 
     final space = await api.fetchSpaceVideos(mid: 99);
     expect(space.items.single.title, '空间投稿');
@@ -188,14 +198,23 @@ void main() {
       (r) => r.uri.path == '/x/v3/fav/folder/created/list-all',
     );
     expect(folderRequest.queryParameters['up_mid'], 42);
+    expect(folderRequest.queryParameters['rid'], isNull);
+    final membershipRequest = adapter.requests.firstWhere(
+      (r) =>
+          r.uri.path == '/x/v3/fav/folder/created/list-all' &&
+          '${r.queryParameters['rid']}' == '170001',
+    );
+    expect('${membershipRequest.queryParameters['type']}', '2');
     final itemsRequest = adapter.requests.firstWhere(
       (r) => r.uri.path == '/x/v3/fav/resource/list',
     );
     expect(itemsRequest.queryParameters['media_id'], 100);
     expect(itemsRequest.queryParameters['pn'], 2);
-    final favoriteRequest = adapter.requests.firstWhere(
-      (r) => r.uri.path == '/x/v3/fav/resource/deal',
-    );
+    final favoriteRequests = adapter.requests
+        .where((r) => r.uri.path == '/x/v3/fav/resource/deal')
+        .toList();
+    expect(favoriteRequests, hasLength(2));
+    final favoriteRequest = favoriteRequests.first;
     expect(favoriteRequest.method, 'POST');
     expect(favoriteRequest.data['rid'], 170001);
     expect(favoriteRequest.data['type'], 2);
@@ -203,6 +222,13 @@ void main() {
     expect(favoriteRequest.data['del_media_ids'], '');
     expect(favoriteRequest.data['csrf'], 'csrf-token');
     expect(favoriteRequest.headers['Cookie'], contains('bili_jct=csrf-token'));
+    final removeRequest = favoriteRequests.last;
+    expect(removeRequest.method, 'POST');
+    expect(removeRequest.data['rid'], 170002);
+    expect(removeRequest.data['type'], 2);
+    expect(removeRequest.data['add_media_ids'], '');
+    expect(removeRequest.data['del_media_ids'], '100');
+    expect(removeRequest.data['csrf'], 'csrf-token');
     final spaceRequest = adapter.requests.firstWhere(
       (r) => r.uri.path == '/x/space/wbi/arc/search',
     );

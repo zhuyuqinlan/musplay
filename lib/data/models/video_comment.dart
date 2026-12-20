@@ -97,26 +97,25 @@ class VideoComment {
   }
 }
 
-/// 视频评论分页结果。
+/// 视频评论分页结果（游标分页）。
 class VideoCommentsPage {
   const VideoCommentsPage({
     required this.items,
-    required this.page,
-    required this.pageSize,
     required this.total,
     required this.hasMore,
+    required this.nextCursor,
   });
 
   final List<VideoComment> items;
-  final int page;
-  final int pageSize;
   final int total;
   final bool hasMore;
 
+  /// 下一页游标（`/x/v2/reply/main` 的 `cursor.next`）。
+  final int nextCursor;
+
   factory VideoCommentsPage.fromData(
     Map<String, dynamic> data, {
-    required int page,
-    required int pageSize,
+    int fallbackCursor = 0,
   }) {
     final rawReplies = data['replies'];
     final items = <VideoComment>[];
@@ -132,24 +131,38 @@ class VideoCommentsPage {
         }
       }
     }
+    final rawCursor = data['cursor'];
+    final hasCursor = rawCursor is Map;
+    final cursorMap = rawCursor is Map
+        ? Map<String, dynamic>.from(rawCursor)
+        : const <String, dynamic>{};
     final rawPage = data['page'];
     final pageMap = rawPage is Map
         ? Map<String, dynamic>.from(rawPage)
         : const <String, dynamic>{};
-    final resolvedPage = asInt(pageMap['num'], fallback: page);
-    final resolvedPageSize = asInt(pageMap['size'], fallback: pageSize);
-    final count = asInt(pageMap['count'], fallback: items.length);
-    final hasMore =
-        items.isNotEmpty &&
-        (count > 0
-            ? resolvedPage * resolvedPageSize < count
-            : items.length >= resolvedPageSize);
+    final total = hasCursor
+        ? asInt(cursorMap['all_count'], fallback: items.length)
+        : asInt(pageMap['count'], fallback: items.length);
+    final nextCursor = hasCursor
+        ? asInt(cursorMap['next'], fallback: fallbackCursor)
+        : fallbackCursor;
+    final bool hasMore;
+    if (items.isEmpty) {
+      hasMore = false;
+    } else if (hasCursor) {
+      hasMore = cursorMap['is_end'] != true;
+    } else {
+      final resolvedPage = asInt(pageMap['num'], fallback: 1);
+      final resolvedPageSize = asInt(pageMap['size'], fallback: items.length);
+      hasMore = total > 0
+          ? resolvedPage * resolvedPageSize < total
+          : items.length >= resolvedPageSize;
+    }
     return VideoCommentsPage(
       items: List.unmodifiable(items),
-      page: resolvedPage <= 0 ? page : resolvedPage,
-      pageSize: resolvedPageSize <= 0 ? pageSize : resolvedPageSize,
-      total: count,
+      total: total,
       hasMore: hasMore,
+      nextCursor: nextCursor,
     );
   }
 }

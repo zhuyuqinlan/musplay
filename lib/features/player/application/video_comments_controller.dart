@@ -8,57 +8,59 @@ import '../../../data/models/video_comment.dart';
 class VideoCommentsState {
   const VideoCommentsState({
     this.items = const [],
-    this.page = 1,
     this.total = 0,
     this.hasMore = false,
     this.loadingMore = false,
     this.loadMoreError,
+    this.nextCursor = 0,
   });
 
   final List<VideoComment> items;
-  final int page;
   final int total;
   final bool hasMore;
   final bool loadingMore;
   final String? loadMoreError;
+  final int nextCursor;
 
   VideoCommentsState copyWith({
     List<VideoComment>? items,
-    int? page,
     int? total,
     bool? hasMore,
     bool? loadingMore,
     String? loadMoreError,
     bool clearLoadMoreError = false,
+    int? nextCursor,
   }) {
     return VideoCommentsState(
       items: items ?? this.items,
-      page: page ?? this.page,
       total: total ?? this.total,
       hasMore: hasMore ?? this.hasMore,
       loadingMore: loadingMore ?? this.loadingMore,
       loadMoreError: clearLoadMoreError
           ? null
           : loadMoreError ?? this.loadMoreError,
+      nextCursor: nextCursor ?? this.nextCursor,
     );
   }
 }
 
-/// 视频评论控制器（只读浏览，页码分页）。
+/// 视频评论控制器（只读浏览，游标分页）。
 class VideoCommentsController extends AsyncNotifier<VideoCommentsState> {
   VideoCommentsController(this.aid);
+
+  static const int _pageSize = 10;
 
   final int aid;
 
   Future<VideoCommentsState> _fetch() async {
     final page = await ref
         .read(videoRepositoryProvider)
-        .getVideoComments(aid: aid);
+        .getVideoComments(aid: aid, cursor: 0, pageSize: _pageSize);
     return VideoCommentsState(
       items: List.unmodifiable(page.items),
-      page: page.page,
       total: page.total,
       hasMore: page.hasMore,
+      nextCursor: page.nextCursor,
     );
   }
 
@@ -76,18 +78,24 @@ class VideoCommentsController extends AsyncNotifier<VideoCommentsState> {
     try {
       final next = await ref
           .read(videoRepositoryProvider)
-          .getVideoComments(aid: aid, page: current.page + 1);
+          .getVideoComments(
+            aid: aid,
+            cursor: current.nextCursor,
+            pageSize: _pageSize,
+          );
       final seen = current.items.map((item) => item.rpid).toSet();
       final merged = [
         ...current.items,
         ...next.items.where((item) => seen.add(item.rpid)),
       ];
+      final stalled =
+          next.items.isNotEmpty && next.nextCursor == current.nextCursor;
       state = AsyncData(
         current.copyWith(
           items: List.unmodifiable(merged),
-          page: next.page,
-          total: next.total,
-          hasMore: next.hasMore,
+          total: next.total > 0 ? next.total : current.total,
+          hasMore: next.hasMore && next.items.isNotEmpty && !stalled,
+          nextCursor: next.nextCursor,
           loadingMore: false,
         ),
       );

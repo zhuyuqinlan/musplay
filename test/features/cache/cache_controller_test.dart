@@ -184,6 +184,22 @@ void main() {
     expect(file.existsSync(), isFalse);
     expect(controller.cachedTrackFor(bvid: 'BV1xx411c7mD'), isNull);
 
+    // 搜索结果等非收藏夹曲目不会自动缓存音频，也不会创建缓存任务。
+    const searchItem = PlaybackItem(
+      id: 'BV1search:1001',
+      title: '搜索结果视频',
+      author: 'UP 主',
+      coverUrl: '',
+      bvid: 'BV1search',
+      aid: 170099,
+      cid: 1001,
+      duration: Duration(seconds: 120),
+    );
+    await controller.autoCachePlayed(searchItem);
+    expect(container.read(cacheControllerProvider), isEmpty);
+    expect(await controller.enqueue(searchItem, stream), isFalse);
+    expect(container.read(cacheControllerProvider), isEmpty);
+
     // 再次缓存后清理全部缓存，记录与文件一并删除。
     expect(await controller.enqueue(item, stream), isTrue);
     final again = await _waitCompleted(

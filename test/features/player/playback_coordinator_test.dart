@@ -379,6 +379,55 @@ void main() {
       expect(coordinator.state.status, PlayerStatus.playing);
     });
 
+    test('手动上一首 / 下一首在队列首尾循环', () async {
+      await coordinator.playQueue([_item('1'), _item('2'), _item('3')]);
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+
+      await coordinator.previous();
+      await _flush();
+      expect(coordinator.state.currentIndex, 2);
+      expect(coordinator.state.currentItem?.id, '3');
+
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+      expect(coordinator.state.currentItem?.id, '1');
+    });
+
+    test('播放超过 3 秒点击上一首仍直接切到上一首', () async {
+      await coordinator.playQueue([_item('1'), _item('2')]);
+      await _flush();
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 1);
+
+      await coordinator.seek(const Duration(seconds: 30));
+      await _flush();
+      expect(coordinator.state.position, const Duration(seconds: 30));
+
+      await coordinator.previous();
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+      expect(coordinator.state.currentItem?.id, '1');
+    });
+
+    test('随机模式下手动上一首 / 下一首也在随机序列首尾循环', () async {
+      await coordinator.playQueue([_item('1'), _item('2'), _item('3')]);
+      await _flush();
+      coordinator.setShuffle(true);
+
+      await coordinator.previous();
+      await _flush();
+      expect(coordinator.state.currentIndex, isNot(0));
+      final lastInShuffle = coordinator.state.currentIndex;
+
+      await coordinator.next();
+      await _flush();
+      expect(coordinator.state.currentIndex, 0);
+      expect(lastInShuffle, isNot(0));
+    });
+
     test('repeat one 自动重播当前曲目，repeat off 末尾停止', () async {
       await coordinator.playQueue([_item('1'), _item('2')]);
       await _flush();

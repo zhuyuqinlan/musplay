@@ -627,6 +627,7 @@ class _MobileShell extends ConsumerWidget {
               coverHeroTag: 'player-cover',
               title: item.title,
               coverUrl: item.coverUrl,
+              coverPath: item.coverPath,
               playing: state.isPlaying,
               loading: state.isBuffering,
               position: state.position,

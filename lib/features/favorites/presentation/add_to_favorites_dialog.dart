@@ -26,28 +26,38 @@ Future<void> showAddToFavoritesDialog(
 
   final selected = await showDialog<FavoriteFolder>(
     context: context,
-    builder: (context) => const _AddToFavoritesDialog(),
+    builder: (context) => _AddToFavoritesDialog(aid: aid),
   );
   if (selected == null || !context.mounted) return;
 
-  await ref
+  final result = await ref
       .read(libraryActionsProvider)
       .addEntryToFavorites(
         aid: aid,
         mediaId: selected.mediaId,
         folderTitle: selected.title,
       );
+  if (!result.isError) {
+    ref.invalidate(videoFavoriteFoldersProvider(aid));
+    ref.invalidate(favoriteFoldersProvider);
+  }
 }
 
 class _AddToFavoritesDialog extends ConsumerWidget {
-  const _AddToFavoritesDialog();
+  const _AddToFavoritesDialog({required this.aid});
+
+  final int aid;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final foldersAsync = ref.watch(favoriteFoldersProvider);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final foldersAsync = ref.watch(videoFavoriteFoldersProvider(aid));
     final hiddenFolderIds = ref.watch(favoriteVisibilityProvider);
+    final hasAnyFavorite =
+        foldersAsync.value?.any((folder) => folder.containsVideo) ?? false;
     return AlertDialog(
-      title: const Text('加入收藏夹'),
+      title: Text(hasAnyFavorite ? '已加入收藏夹' : '加入收藏夹'),
       content: SizedBox(
         width: double.maxFinite,
         child: ConstrainedBox(
@@ -88,15 +98,32 @@ class _AddToFavoritesDialog extends ConsumerWidget {
                     const Divider(height: 1),
                 itemBuilder: (context, index) {
                   final folder = visibleFolders[index];
+                  final alreadyIn = folder.containsVideo;
                   return ListTile(
-                    leading: const Icon(Icons.folder_outlined),
+                    leading: Icon(
+                      alreadyIn
+                          ? Icons.bookmark_added_rounded
+                          : Icons.folder_outlined,
+                      color: alreadyIn ? colorScheme.primary : null,
+                    ),
                     title: Text(
                       folder.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text('${folder.mediaCount} 个视频'),
-                    onTap: () => Navigator.of(context).pop(folder),
+                    trailing: alreadyIn
+                        ? Text(
+                            '已收藏',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          )
+                        : null,
+                    onTap: alreadyIn
+                        ? null
+                        : () => Navigator.of(context).pop(folder),
                   );
                 },
               );

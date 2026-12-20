@@ -465,7 +465,8 @@ class FavoritesCacheRepository {
     return null;
   }
 
-  /// 定位缓存音频应写入的收藏夹目录名；不属于收藏夹时使用 `_played`。
+  /// 定位缓存音频应写入的收藏夹目录名；旧版本非收藏夹任务回退 `_played`。
+  /// 新版缓存任务仅接受 `favoriteFolderId` 非空的收藏夹来源曲目。
   String folderKeyForTrack({String? bvid, int? aid, int? folderId}) {
     if (folderId != null) return '$folderId';
     final found = folderIdForTrack(bvid: bvid, aid: aid);

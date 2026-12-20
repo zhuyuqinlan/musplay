@@ -32,11 +32,11 @@ class _TestDioAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final path = options.uri.path;
-    final Object body = path == '/x/v2/reply'
+    final Object body = path == '/x/v2/reply/main'
         ? {
             'code': 0,
             'data': {
-              'page': {'num': 1, 'size': 20, 'count': 0},
+              'cursor': {'is_end': true, 'next': 0, 'all_count': 0},
               'replies': <Object>[],
             },
           }

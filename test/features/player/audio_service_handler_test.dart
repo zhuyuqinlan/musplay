@@ -23,21 +23,34 @@ AudioStream _stream() => const AudioStream(
   headers: {'Referer': 'https://www.bilibili.com/', 'User-Agent': 'test'},
 );
 
-PlaybackItem _item(String id, String title) => PlaybackItem(
-  id: id,
-  title: title,
-  author: 'UP 主',
-  coverUrl: 'https://i0.hdslb.com/cover.jpg',
-  bvid: 'BV$id',
-  aid: 1,
-  cid: 100,
-  duration: const Duration(seconds: 200),
-);
+PlaybackItem _item(String id, String title, {int? favoriteFolderId}) =>
+    PlaybackItem(
+      id: id,
+      title: title,
+      author: 'UP 主',
+      coverUrl: 'https://i0.hdslb.com/cover.jpg',
+      bvid: 'BV$id',
+      aid: 1,
+      cid: 100,
+      duration: const Duration(seconds: 200),
+      favoriteFolderId: favoriteFolderId,
+    );
 
 Future<void> _flush() async {
   await Future<void>.delayed(Duration.zero);
   await Future<void>.delayed(Duration.zero);
 }
+
+MusplayAudioHandler _handler(
+  PlaybackCoordinator coordinator, {
+  ArtworkFetcher? fetchArtwork,
+  TempDirectoryProvider? tempDirectoryProvider,
+}) => MusplayAudioHandler(
+  coordinator,
+  fetchArtwork: fetchArtwork ?? (_, _) async => null,
+  tempDirectoryProvider:
+      tempDirectoryProvider ?? () async => Directory.systemTemp,
+);
 
 void main() {
   test('AudioHandler 同步媒体信息、队列与系统控制回调', () async {
@@ -46,7 +59,7 @@ void main() {
       engine: engine,
       resolveStream: (item, {forceRefresh = false}) async => _stream(),
     );
-    final handler = MusplayAudioHandler(coordinator);
+    final handler = _handler(coordinator);
     addTearDown(() async {
       await handler.dispose();
       await coordinator.dispose();
@@ -57,7 +70,10 @@ void main() {
       AudioProcessingState.idle,
     );
 
-    await coordinator.playQueue([_item('1', '第一首'), _item('2', '第二首')]);
+    await coordinator.playQueue([
+      _item('1', '第一首', favoriteFolderId: 100),
+      _item('2', '第二首', favoriteFolderId: 100),
+    ]);
     await _flush();
 
     expect(handler.mediaItem.value?.title, '第一首');
@@ -111,19 +127,67 @@ void main() {
     expect(handler.queue.value, isEmpty);
   });
 
+  test('非收藏夹曲目使用临时缩略图并在结束后清理', () async {
+    final directory = Directory.systemTemp.createTempSync('musplay-art-');
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+    final engine = FakeAudioEngine();
+    final coordinator = PlaybackCoordinator(
+      engine: engine,
+      resolveStream: (item, {forceRefresh = false}) async => _stream(),
+    );
+    Uri? requestedUri;
+    Map<String, String>? requestedHeaders;
+    final handler = _handler(
+      coordinator,
+      fetchArtwork: (uri, headers) async {
+        requestedUri = uri;
+        requestedHeaders = headers;
+        return [1, 2, 3];
+      },
+      tempDirectoryProvider: () async => directory,
+    );
+
+    await coordinator.playQueue([_item('search', '搜索结果')]);
+    await _flush();
+    expect(handler.queue.value.single.artUri, isNull);
+    expect(handler.queue.value.single.artHeaders, isNull);
+    for (var i = 0; i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      if (handler.mediaItem.value?.artUri?.scheme == 'file') break;
+    }
+
+    expect(requestedUri, Uri.parse('https://i0.hdslb.com/cover.jpg'));
+    expect(requestedHeaders?['Referer'], 'https://www.bilibili.com/');
+    final artUri = handler.mediaItem.value?.artUri;
+    expect(artUri?.scheme, 'file');
+    expect(handler.mediaItem.value?.artHeaders, isNull);
+    final artFile = File(artUri!.toFilePath());
+    expect(artFile.existsSync(), isTrue);
+    expect(artFile.readAsBytesSync(), [1, 2, 3]);
+
+    await handler.dispose();
+    await coordinator.dispose();
+    expect(artFile.existsSync(), isFalse);
+  });
+
   test('播放位置更新由系统外推，不重复发布通知状态', () async {
     final engine = FakeAudioEngine();
     final coordinator = PlaybackCoordinator(
       engine: engine,
       resolveStream: (item, {forceRefresh = false}) async => _stream(),
     );
-    final handler = MusplayAudioHandler(coordinator);
+    final handler = _handler(coordinator);
     addTearDown(() async {
       await handler.dispose();
       await coordinator.dispose();
     });
 
-    await coordinator.playQueue([_item('1', '第一首'), _item('2', '第二首')]);
+    await coordinator.playQueue([
+      _item('1', '第一首'),
+      _item('2', '第二首'),
+    ]);
     await _flush();
 
     final mediaEvents = <MediaItem?>[];
@@ -176,7 +240,7 @@ void main() {
       engine: engine,
       resolveStream: (item, {forceRefresh = false}) async => _stream(),
     );
-    final handler = MusplayAudioHandler(coordinator);
+    final handler = _handler(coordinator);
     addTearDown(() async {
       await handler.dispose();
       await coordinator.dispose();

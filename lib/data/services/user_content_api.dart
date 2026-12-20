@@ -32,11 +32,19 @@ class UserContentApi {
     return SpaceVideoPage.fromData(Map<String, dynamic>.from(data));
   }
 
-  /// 收藏夹列表。
-  Future<List<FavoriteFolder>> fetchFavoriteFolders({required int mid}) async {
+  /// 收藏夹列表；传入 [aid] 时同时查询该视频是否已在各收藏夹中。
+  Future<List<FavoriteFolder>> fetchFavoriteFolders({
+    required int mid,
+    int? aid,
+  }) async {
+    final query = <String, dynamic>{'up_mid': mid};
+    if (aid != null && aid > 0) {
+      query['type'] = 2;
+      query['rid'] = aid;
+    }
     final data = await _client.getData(
       '${BilibiliConstants.apiBase}/x/v3/fav/folder/created/list-all',
-      query: {'up_mid': mid},
+      query: query,
     );
     if (data is! Map) {
       throw const BilibiliParseException('收藏夹接口返回格式异常');
@@ -97,6 +105,19 @@ class UserContentApi {
         'type': 2,
         'add_media_ids': mediaIds.join(','),
         'del_media_ids': '',
+      },
+    );
+  }
+
+  /// 将视频移出指定收藏夹。
+  Future<void> removeFavorite({required int aid, required int mediaId}) async {
+    await _client.postFormData(
+      '${BilibiliConstants.apiBase}/x/v3/fav/resource/deal',
+      data: {
+        'rid': aid,
+        'type': 2,
+        'add_media_ids': '',
+        'del_media_ids': '$mediaId',
       },
     );
   }

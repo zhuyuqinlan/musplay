@@ -12,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 ///     │   ├── cover_<hash>.jpg    # 收藏夹封面缩略图
 ///     │   ├── thumb_<hash>.jpg    # 歌曲缩略图
 ///     │   └── audio_<曲目>.m4a    # 播放时自动缓存的音频文件
-///     └── _played/                # 不属于任何收藏夹的播放缓存
+///     └── _played/                # 旧版本非收藏夹播放缓存（兼容清理，不再写入）
 /// ```
 class AppStoragePaths {
   const AppStoragePaths(this.rootDirectory);

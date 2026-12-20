@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  release 构建默认开启 shrinkResources，而 audio_service 通过运行时
+  getIdentifier() 按名称查找通知图标，静态分析无法识别这些引用。
+  这里显式保留通知小图标与媒体控制按钮图标，避免通知创建失败导致闪退。
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_music,@drawable/audio_service_*" />

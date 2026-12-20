@@ -307,19 +307,67 @@ class _FavoriteVideoTile extends ConsumerWidget {
           _CacheButton(video: video, task: task, folderId: folderId),
           PopupMenuButton<String>(
             tooltip: '更多操作',
-            onSelected: (value) =>
-                _handleAction(context, actions, value, routeId, folderId),
+            onSelected: (value) async {
+              if (value == 'remove') {
+                await _removeFromFolder(context, ref);
+                return;
+              }
+              await _handleAction(context, actions, value, routeId, folderId);
+            },
             itemBuilder: (context) => const [
               PopupMenuItem(value: 'play', child: Text('立即播放')),
               PopupMenuItem(value: 'next', child: Text('下一首播放')),
               PopupMenuItem(value: 'queue', child: Text('加入队列')),
               PopupMenuItem(value: 'detail', child: Text('查看详情')),
+              PopupMenuItem(value: 'remove', child: Text('移出收藏夹')),
             ],
             icon: const Icon(Icons.more_vert_rounded),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _removeFromFolder(BuildContext context, WidgetRef ref) async {
+    final title = video.title.isEmpty ? '该视频' : video.title;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('移出收藏夹？'),
+        content: Text('将把「$title」移出当前收藏夹。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('移出'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref
+          .read(favoritesControllerProvider.notifier)
+          .removeVideo(video, folderId: folderId);
+    } catch (error) {
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('移出失败'),
+          content: Text(errorMessageFor(error)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   Future<void> _handleAction(

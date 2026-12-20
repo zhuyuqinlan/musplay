@@ -330,10 +330,6 @@ class PlaybackCoordinator {
 
   Future<void> previous() async {
     if (_items.isEmpty) return;
-    if (_position > const Duration(seconds: 3)) {
-      await seek(Duration.zero);
-      return;
-    }
     final previousIndex = _previousIndex();
     if (previousIndex < 0) {
       await seek(Duration.zero);
@@ -823,15 +819,16 @@ class PlaybackCoordinator {
     if (auto && _repeatMode == PlaybackRepeatMode.one) return _currentIndex;
     if (_order.isEmpty) return -1;
     if (_orderPosition + 1 < _order.length) return _order[_orderPosition + 1];
-    if (_repeatMode == PlaybackRepeatMode.all) return _order.first;
+    // 手动下一首在末尾回到第一首；自动续播仍按循环模式决定是否回绕。
+    if (_repeatMode == PlaybackRepeatMode.all || !auto) return _order.first;
     return -1;
   }
 
   int _previousIndex() {
     if (_items.isEmpty || _order.isEmpty) return -1;
     if (_orderPosition > 0) return _order[_orderPosition - 1];
-    if (_repeatMode == PlaybackRepeatMode.all) return _order.last;
-    return -1;
+    // 手动上一首在第一首时回到最后一首。
+    return _order.last;
   }
 
   Future<void> _stopEngineOnly() async {

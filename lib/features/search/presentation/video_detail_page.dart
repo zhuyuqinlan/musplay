@@ -10,6 +10,7 @@ import '../../../data/models/json_utils.dart';
 import '../../../data/models/video_detail.dart';
 import '../../../data/models/video_detail_bundle.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../favorites/application/favorites_controller.dart';
 import '../../favorites/presentation/add_to_favorites_dialog.dart';
 import '../../library/application/library_actions_controller.dart';
 import '../../player/presentation/widgets/video_comments_panel.dart';
@@ -94,6 +95,10 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
             icon: const Icon(Icons.refresh_rounded),
             onPressed: () {
               ref.invalidate(videoDetailProvider(query));
+              final aid = async.value?.detail.aid;
+              if (aid != null && aid > 0) {
+                ref.invalidate(videoFavoriteFoldersProvider(aid));
+              }
             },
           ),
           const SizedBox(width: 4),
@@ -239,10 +244,9 @@ class _DetailBody extends StatelessWidget {
                   spacing: AppTokens.space2,
                   runSpacing: AppTokens.space2,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: onAddToFavorites,
-                      icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                      label: const Text('加入收藏夹'),
+                    _FavoriteActionButton(
+                      aid: detail.aid,
+                      onPressed: onAddToFavorites!,
                     ),
                   ],
                 ),
@@ -321,11 +325,38 @@ class _DetailBody extends StatelessWidget {
               ] else
                 const _EmptyStreamsCard(),
               const SizedBox(height: AppTokens.space8),
-              SizedBox(height: 420, child: VideoCommentsPanel(aid: detail.aid)),
+              SizedBox(
+                height: 420,
+                child: DeferredVideoCommentsPanel(aid: detail.aid),
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _FavoriteActionButton extends ConsumerWidget {
+  const _FavoriteActionButton({required this.aid, required this.onPressed});
+
+  final int aid;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final foldersAsync = ref.watch(videoFavoriteFoldersProvider(aid));
+    final isFavorited =
+        foldersAsync.value?.any((folder) => folder.containsVideo) ?? false;
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(
+        isFavorited
+            ? Icons.bookmark_added_rounded
+            : Icons.bookmark_add_outlined,
+        size: 18,
+      ),
+      label: Text(isFavorited ? '已收藏' : '加入收藏夹'),
     );
   }
 }

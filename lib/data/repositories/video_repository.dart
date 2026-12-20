@@ -25,9 +25,13 @@ class VideoRepository {
 
   Future<VideoCommentsPage> getVideoComments({
     required int aid,
-    int page = 1,
+    int cursor = 0,
     int pageSize = 20,
-  }) => videoApi.fetchVideoComments(aid: aid, page: page, pageSize: pageSize);
+  }) => videoApi.fetchVideoComments(
+    aid: aid,
+    cursor: cursor,
+    pageSize: pageSize,
+  );
 
   Future<VideoDetailBundle> getVideoDetailBundle(
     VideoReference reference, {
