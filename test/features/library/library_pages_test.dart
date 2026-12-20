@@ -662,7 +662,7 @@ void main() {
       dio: createBilibiliDio(adapter: adapter),
     );
     expect(find.text('播放全部'), findsOneWidget);
-    expect(find.textContaining('从第一首开始播放整个收藏夹'), findsOneWidget);
+    expect(find.text('批量操作'), findsOneWidget);
 
     await tester.tap(find.text('播放全部'));
     await tester.pumpAndSettle();

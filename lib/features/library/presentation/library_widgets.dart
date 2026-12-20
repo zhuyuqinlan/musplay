@@ -36,12 +36,17 @@ class LibraryCover extends StatelessWidget {
       child: Icon(icon, size: 22, color: colorScheme.onSurfaceVariant),
     );
     final localPath = imagePath;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (width * dpr).round();
+    final cacheHeight = (height * dpr).round();
     Widget child;
     if (localPath != null && localPath.isNotEmpty) {
       child = Image.file(
         File(localPath),
         fit: BoxFit.cover,
         gaplessPlayback: true,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
         errorBuilder: (context, error, stackTrace) => placeholder,
       );
     } else if (url.isNotEmpty) {
@@ -49,6 +54,8 @@ class LibraryCover extends StatelessWidget {
         url,
         fit: BoxFit.cover,
         headers: BilibiliConstants.streamHeaders,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
         errorBuilder: (context, error, stackTrace) => placeholder,
         loadingBuilder: (context, child, progress) {
           if (progress == null) return child;
@@ -81,6 +88,7 @@ class LibraryListTile extends StatelessWidget {
     required this.subtitle,
     this.coverUrl = '',
     this.coverPath,
+    this.leading,
     this.leadingIcon,
     this.trailing,
     this.onTap,
@@ -91,6 +99,7 @@ class LibraryListTile extends StatelessWidget {
   final String subtitle;
   final String coverUrl;
   final String? coverPath;
+  final Widget? leading;
   final IconData? leadingIcon;
   final Widget? trailing;
   final VoidCallback? onTap;
@@ -115,6 +124,10 @@ class LibraryListTile extends StatelessWidget {
           ),
           child: Row(
             children: [
+              if (leading != null) ...[
+                leading!,
+                const SizedBox(width: AppTokens.space1),
+              ],
               if (coverUrl.isNotEmpty ||
                   coverPath != null ||
                   leadingIcon == null)

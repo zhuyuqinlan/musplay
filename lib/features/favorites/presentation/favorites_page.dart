@@ -48,6 +48,115 @@ class _BilibiliFavoritesView extends ConsumerStatefulWidget {
 class _BilibiliFavoritesViewState
     extends ConsumerState<_BilibiliFavoritesView> {
   bool _playing = false;
+  bool _removing = false;
+  bool _selectionMode = false;
+  final Set<String> _selectedKeys = {};
+
+  static String _videoKey(FavoriteVideo video) =>
+      video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}';
+
+  void _enterSelectionMode() {
+    setState(() {
+      _selectionMode = true;
+      _selectedKeys.clear();
+    });
+  }
+
+  void _exitSelectionMode() {
+    if (!_selectionMode && _selectedKeys.isEmpty) return;
+    setState(() {
+      _selectionMode = false;
+      _selectedKeys.clear();
+    });
+  }
+
+  void _toggleSelection(FavoriteVideo video) {
+    if (_removing) return;
+    setState(() {
+      final key = _videoKey(video);
+      if (!_selectedKeys.add(key)) _selectedKeys.remove(key);
+    });
+  }
+
+  void _toggleSelectAll(List<FavoriteVideo> items) {
+    if (_removing) return;
+    setState(() {
+      final keys = items.map(_videoKey).toSet();
+      if (keys.isNotEmpty && keys.every(_selectedKeys.contains)) {
+        _selectedKeys.removeAll(keys);
+      } else {
+        _selectedKeys.addAll(keys);
+      }
+    });
+  }
+
+  Future<void> _removeSelected(
+    FavoriteFolder folder,
+    List<FavoriteVideo> videos,
+  ) async {
+    if (videos.isEmpty || _removing) return;
+    final count = videos.length;
+    final message = count == 1
+        ? '将把「${videos.single.title.isEmpty ? '该视频' : videos.single.title}」移出当前收藏夹，并清除本地缓存。'
+        : '将把选中的 $count 个视频移出当前收藏夹，并清除它们的本地缓存。';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('移出收藏夹？'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('移出'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _removing = true);
+    try {
+      await ref
+          .read(favoritesControllerProvider.notifier)
+          .removeVideos(videos, folderId: folder.mediaId);
+      if (!mounted) return;
+      setState(() {
+        _removing = false;
+        _selectionMode = false;
+        _selectedKeys.clear();
+      });
+    } catch (error) {
+      if (!mounted) return;
+      final remaining =
+          ref
+              .read(favoritesControllerProvider)
+              .value
+              ?.items
+              .map(_videoKey)
+              .toSet() ??
+          const <String>{};
+      setState(() {
+        _removing = false;
+        _selectedKeys.removeWhere((key) => !remaining.contains(key));
+      });
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('移出失败'),
+          content: Text(errorMessageFor(error)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
 
   Future<void> _playFolder(
     FavoriteFolder folder, {
@@ -137,6 +246,14 @@ class _BilibiliFavoritesViewState
               (folder) => folder.mediaId == state.selectedFolderId,
               orElse: () => visibleFolders.first,
             );
+            final selectedVideos = state.items
+                .where((video) => _selectedKeys.contains(_videoKey(video)))
+                .toList(growable: false);
+            final allItemsSelected =
+                state.items.isNotEmpty &&
+                state.items.every(
+                  (video) => _selectedKeys.contains(_videoKey(video)),
+                );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -191,7 +308,8 @@ class _BilibiliFavoritesViewState
                         ),
                         selected: folder.mediaId == selectedFolder.mediaId,
                         onSelected: (selected) {
-                          if (!selected) return;
+                          if (!selected || _removing) return;
+                          _exitSelectionMode();
                           ref
                               .read(favoritesControllerProvider.notifier)
                               .selectFolder(folder);
@@ -207,7 +325,7 @@ class _BilibiliFavoritesViewState
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton.tonalIcon(
-                      onPressed: _playing || state.items.isEmpty
+                      onPressed: _playing || _removing || state.items.isEmpty
                           ? null
                           : () => _playFolder(selectedFolder),
                       icon: _playing
@@ -219,12 +337,63 @@ class _BilibiliFavoritesViewState
                           : const Icon(Icons.playlist_play_rounded, size: 20),
                       label: const Text('播放全部'),
                     ),
-                    Text(
-                      '从第一首开始播放整个收藏夹（替换当前队列）',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    if (_selectionMode) ...[
+                      OutlinedButton.icon(
+                        onPressed: state.items.isEmpty || _removing
+                            ? null
+                            : () => _toggleSelectAll(state.items),
+                        icon: Icon(
+                          allItemsSelected
+                              ? Icons.deselect_rounded
+                              : Icons.select_all_rounded,
+                          size: 20,
+                        ),
+                        label: Text(allItemsSelected ? '取消全选' : '全选'),
                       ),
-                    ),
+                      OutlinedButton.icon(
+                        onPressed: selectedVideos.isEmpty || _removing
+                            ? null
+                            : () => _removeSelected(
+                                selectedFolder,
+                                selectedVideos,
+                              ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                        ),
+                        icon: _removing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.delete_outline_rounded, size: 20),
+                        label: Text(
+                          selectedVideos.isEmpty
+                              ? '移出收藏夹'
+                              : '移出收藏夹（${selectedVideos.length}）',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _removing ? null : _exitSelectionMode,
+                        child: const Text('取消'),
+                      ),
+                      Text(
+                        '已选 ${selectedVideos.length} 首',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ] else ...[
+                      OutlinedButton.icon(
+                        onPressed: state.items.isEmpty
+                            ? null
+                            : _enterSelectionMode,
+                        icon: const Icon(Icons.checklist_rounded, size: 20),
+                        label: const Text('批量操作'),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: AppTokens.space2),
@@ -255,6 +424,13 @@ class _BilibiliFavoritesViewState
                               video: state.items[index],
                               folderId: selectedFolder.mediaId,
                               busy: _playing,
+                              selectionMode: _selectionMode,
+                              selected: _selectedKeys.contains(
+                                _videoKey(state.items[index]),
+                              ),
+                              removing: _removing,
+                              onToggleSelected: () =>
+                                  _toggleSelection(state.items[index]),
                               onPlay: () => _playFavoriteFromList(
                                 selectedFolder,
                                 state.items,
@@ -278,12 +454,20 @@ class _FavoriteVideoTile extends ConsumerWidget {
     required this.video,
     required this.folderId,
     required this.busy,
+    required this.selectionMode,
+    required this.selected,
+    required this.removing,
+    required this.onToggleSelected,
     required this.onPlay,
   });
 
   final FavoriteVideo video;
   final int folderId;
   final bool busy;
+  final bool selectionMode;
+  final bool selected;
+  final bool removing;
+  final VoidCallback onToggleSelected;
   final VoidCallback onPlay;
 
   @override
@@ -293,38 +477,55 @@ class _FavoriteVideoTile extends ConsumerWidget {
     final task = _cacheTaskForVideo(tasks, video);
     final routeId = video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}';
     return LibraryListTile(
+      leading: selectionMode
+          ? Checkbox(
+              value: selected,
+              onChanged: removing ? null : (_) => onToggleSelected(),
+            )
+          : null,
       coverUrl: video.coverUrl,
       coverPath: video.coverPath,
       title: video.title.isEmpty ? '未命名视频' : video.title,
       subtitle: '${video.author} · ${_formatDuration(video.durationSeconds)}',
-      onTap: () {
-        if (busy) return;
-        onPlay();
-      },
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _CacheButton(video: video, task: task, folderId: folderId),
-          PopupMenuButton<String>(
-            tooltip: '更多操作',
-            onSelected: (value) async {
-              if (value == 'remove') {
-                await _removeFromFolder(context, ref);
-                return;
-              }
-              await _handleAction(context, actions, value, routeId, folderId);
+      selected: selectionMode && selected,
+      onTap: selectionMode
+          ? (removing ? null : onToggleSelected)
+          : () {
+              if (busy) return;
+              onPlay();
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'play', child: Text('立即播放')),
-              PopupMenuItem(value: 'next', child: Text('下一首播放')),
-              PopupMenuItem(value: 'queue', child: Text('加入队列')),
-              PopupMenuItem(value: 'detail', child: Text('查看详情')),
-              PopupMenuItem(value: 'remove', child: Text('移出收藏夹')),
-            ],
-            icon: const Icon(Icons.more_vert_rounded),
-          ),
-        ],
-      ),
+      trailing: selectionMode
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _CacheButton(video: video, task: task, folderId: folderId),
+                PopupMenuButton<String>(
+                  tooltip: '更多操作',
+                  onSelected: (value) async {
+                    if (value == 'remove') {
+                      await _removeFromFolder(context, ref);
+                      return;
+                    }
+                    await _handleAction(
+                      context,
+                      actions,
+                      value,
+                      routeId,
+                      folderId,
+                    );
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'play', child: Text('立即播放')),
+                    PopupMenuItem(value: 'next', child: Text('下一首播放')),
+                    PopupMenuItem(value: 'queue', child: Text('加入队列')),
+                    PopupMenuItem(value: 'detail', child: Text('查看详情')),
+                    PopupMenuItem(value: 'remove', child: Text('移出收藏夹')),
+                  ],
+                  icon: const Icon(Icons.more_vert_rounded),
+                ),
+              ],
+            ),
     );
   }
 
@@ -334,7 +535,7 @@ class _FavoriteVideoTile extends ConsumerWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('移出收藏夹？'),
-        content: Text('将把「$title」移出当前收藏夹。'),
+        content: Text('将把「$title」移出当前收藏夹，并清除本地缓存。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),

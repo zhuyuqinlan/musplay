@@ -12,6 +12,7 @@ import '../../../data/data_providers.dart';
 import '../../../data/models/audio_stream.dart';
 import '../../../data/models/cache_task.dart';
 import '../../../data/models/local_library.dart';
+import '../../../data/models/user_content.dart';
 import '../../player/domain/playback_item.dart';
 import '../../playlist/application/local_library_controller.dart';
 import 'cache_naming.dart';
@@ -236,6 +237,74 @@ class CacheController extends Notifier<List<CacheTask>> {
       } catch (_) {
         // 忽略删除失败
       }
+    }
+  }
+
+  /// 清除移出收藏夹视频的缓存任务、本地音频与收藏夹快照引用。
+  Future<void> clearCacheForVideos(
+    Iterable<FavoriteVideo> videos, {
+    required int folderId,
+  }) async {
+    final list = videos.toList();
+    if (list.isEmpty) return;
+
+    bool matchesTrack(StoredTrack track) {
+      for (final video in list) {
+        if (video.bvid.isNotEmpty && track.bvid == video.bvid) return true;
+        if (video.aid > 0 && track.aid == video.aid) return true;
+      }
+      return false;
+    }
+
+    final removedTasks = [
+      for (final task in state)
+        if (matchesTrack(task.track)) task,
+    ];
+    final removedIds = removedTasks.map((task) => task.id).toSet();
+    final running = <Future<void>>[];
+    for (final task in removedTasks) {
+      _cancelReasons[task.id] = 'delete';
+      _tokens[task.id]?.cancel('delete');
+      _tokens.remove(task.id);
+      final future = _running[task.id];
+      if (future != null) running.add(future);
+    }
+    if (removedTasks.isNotEmpty) {
+      state = List.unmodifiable(
+        state.where((task) => !removedIds.contains(task.id)),
+      );
+      await _persist();
+      for (final future in running) {
+        try {
+          await future.timeout(const Duration(seconds: 5));
+        } catch (_) {
+          // 忽略取消失败或超时
+        }
+      }
+    }
+
+    final filePaths = <String>{
+      for (final task in removedTasks)
+        if (task.localPath != null && task.localPath!.isNotEmpty)
+          task.localPath!,
+      for (final video in list)
+        if (video.audioPath != null && video.audioPath!.isNotEmpty)
+          video.audioPath!,
+    };
+    for (final path in filePaths) {
+      try {
+        final file = File(path);
+        if (file.existsSync()) await file.delete();
+      } catch (_) {
+        // 忽略单个文件删除失败
+      }
+    }
+    try {
+      await ref
+          .read(favoritesCacheRepositoryProvider)
+          .clearRemovedVideos(folderId: folderId, videos: list);
+    } catch (_) {
+      // 清理收藏夹快照与缩略图失败不影响移出收藏夹
     }
   }
 

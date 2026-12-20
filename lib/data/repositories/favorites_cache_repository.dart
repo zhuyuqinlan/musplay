@@ -413,6 +413,107 @@ class FavoritesCacheRepository {
     _writeRawJson(raw);
   }
 
+  /// 已缓存的收藏夹 / 歌曲封面绝对路径；文件不存在时返回 null。
+  String? coverPathFor({
+    required int folderId,
+    required String url,
+    bool isFolderCover = false,
+  }) {
+    if (url.isEmpty) return null;
+    final relative = _coverRelativePathFor(
+      folderKey: '$folderId',
+      url: url,
+      isFolder: isFolderCover,
+    );
+    if (!_fileExists(relative)) return null;
+    return _paths.absolutePath(relative);
+  }
+
+  /// 清除已移出收藏夹视频的本地缓存：收藏夹快照引用、缩略图与音频文件。
+  Future<void> clearRemovedVideos({
+    required int folderId,
+    required Iterable<FavoriteVideo> videos,
+  }) async {
+    if (_disposed) return;
+    final list = videos.toList();
+    if (list.isEmpty) return;
+    final folderKey = '$folderId';
+    final keys = <String>{
+      for (final video in list) _videoKey(video.bvid, video.aid),
+    };
+    final filePaths = <String>{};
+    final raw = _readRawJson();
+    if (raw != null) {
+      final audioRefs = raw['audio_refs'];
+      if (audioRefs is Map) {
+        for (final key in keys) {
+          final relative = asString(audioRefs.remove(key));
+          final absolute = _paths.absolutePath(relative);
+          if (absolute != null) filePaths.add(absolute);
+        }
+      }
+      final pages = raw['pages'];
+      final page = pages is Map ? pages[folderKey] : null;
+      final items = page is Map ? page['items'] : null;
+      if (items is List) {
+        items.removeWhere((item) {
+          if (item is! Map) return false;
+          final key = _videoKey(asString(item['bvid']), asInt(item['aid']));
+          if (!keys.contains(key)) return false;
+          for (final field in const ['cover_file', 'audio_file']) {
+            final relative = asString(item[field]);
+            final absolute = _paths.absolutePath(relative);
+            if (absolute != null) filePaths.add(absolute);
+          }
+          return true;
+        });
+      }
+      _writeRawJson(raw);
+    }
+
+    for (final video in list) {
+      final coverPath = video.coverPath;
+      if (coverPath != null && coverPath.isNotEmpty) {
+        filePaths.add(coverPath);
+      }
+      final audioPath = video.audioPath;
+      if (audioPath != null && audioPath.isNotEmpty) {
+        filePaths.add(audioPath);
+      }
+      if (video.coverUrl.isNotEmpty) {
+        final relative = _coverRelativePathFor(
+          folderKey: folderKey,
+          url: video.coverUrl,
+          isFolder: false,
+        );
+        final absolute = _paths.absolutePath(relative);
+        if (absolute != null) filePaths.add(absolute);
+        _coverFileCache.remove(relative);
+      }
+    }
+
+    final removedCoverTasks = <String>{};
+    _coverQueue.removeWhere((task) {
+      final matched = !task.isFolder &&
+          task.folderKey == folderKey &&
+          keys.contains(task.itemKey);
+      if (matched) removedCoverTasks.add(task.id);
+      return matched;
+    });
+    for (final id in removedCoverTasks) {
+      _scheduledCovers.remove(id);
+    }
+
+    for (final path in filePaths) {
+      try {
+        final file = File(path);
+        if (file.existsSync()) await file.delete();
+      } catch (_) {
+        // 忽略单个文件删除失败
+      }
+    }
+  }
+
   /// 返回曲目已缓存的本地音频绝对路径；文件不存在时返回 null。
   String? audioPathFor({String? bvid, int? aid}) {
     final key = _videoKey(bvid ?? '', aid ?? 0);
@@ -508,7 +609,17 @@ class FavoritesCacheRepository {
       if (relative == null || _disposed || task.generatedBy != _generation) {
         return;
       }
-      _updateCoverRef(task, relative);
+      if (!_updateCoverRef(task, relative)) {
+        final absolute = _paths.absolutePath(relative);
+        if (absolute != null) {
+          try {
+            final file = File(absolute);
+            if (file.existsSync()) file.deleteSync();
+          } catch (_) {
+            // 忽略过期缩略图删除失败
+          }
+        }
+      }
     } catch (_) {
       // 缩略图缓存失败不影响收藏夹列表
     } finally {
@@ -518,9 +629,10 @@ class FavoritesCacheRepository {
     }
   }
 
-  void _updateCoverRef(_CoverTask task, String relative) {
+  bool _updateCoverRef(_CoverTask task, String relative) {
     final raw = _readRawJson();
-    if (raw == null) return;
+    if (raw == null) return false;
+    var matched = false;
     if (task.isFolder) {
       final folders = raw['folders'];
       if (folders is List) {
@@ -528,6 +640,7 @@ class FavoritesCacheRepository {
           if (folder is! Map) continue;
           if ('${folder['id']}' == task.folderKey) {
             folder['cover_file'] = relative;
+            matched = true;
             break;
           }
         }
@@ -542,22 +655,25 @@ class FavoritesCacheRepository {
           final key = _videoKey(asString(item['bvid']), asInt(item['aid']));
           if (key == task.itemKey) {
             item['cover_file'] = relative;
+            matched = true;
             break;
           }
         }
       }
     }
+    if (!matched) return false;
     _writeRawJson(raw);
+    return true;
   }
 
   Future<String?> _downloadCover(_CoverTask task) async {
-    final cached = _coverFileCache[task.url];
-    if (cached != null && _fileExists(cached)) return cached;
     final relative = _coverRelativePath(task);
+    final cached = _coverFileCache[relative];
+    if (cached != null && _fileExists(cached)) return cached;
     final absolute = _paths.absolutePath(relative)!;
     final file = File(absolute);
     if (file.existsSync() && file.lengthSync() > 0) {
-      _coverFileCache[task.url] = relative;
+      _coverFileCache[relative] = relative;
       return relative;
     }
     try {
@@ -580,18 +696,28 @@ class FavoritesCacheRepository {
         await file.parent.create(recursive: true);
       }
       await file.writeAsBytes(bytes, flush: true);
-      _coverFileCache[task.url] = relative;
+      _coverFileCache[relative] = relative;
       return relative;
     } catch (_) {
       return null;
     }
   }
 
-  String _coverRelativePath(_CoverTask task) {
-    final extension = _coverExtension(task.url);
-    final hash = sha1.convert(utf8.encode(task.url)).toString();
-    final prefix = task.isFolder ? 'cover' : 'thumb';
-    return 'favorites/${task.folderKey}/${prefix}_$hash$extension';
+  String _coverRelativePath(_CoverTask task) => _coverRelativePathFor(
+    folderKey: task.folderKey,
+    url: task.url,
+    isFolder: task.isFolder,
+  );
+
+  String _coverRelativePathFor({
+    required String folderKey,
+    required String url,
+    required bool isFolder,
+  }) {
+    final extension = _coverExtension(url);
+    final hash = sha1.convert(utf8.encode(url)).toString();
+    final prefix = isFolder ? 'cover' : 'thumb';
+    return 'favorites/$folderKey/${prefix}_$hash$extension';
   }
 
   Future<void> waitForCovers() {

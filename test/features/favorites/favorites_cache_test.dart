@@ -14,10 +14,15 @@ import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/data/data_providers.dart';
 import 'package:musplay/data/models/cache_task.dart';
+import 'package:musplay/data/models/local_library.dart';
+import 'package:musplay/data/models/user_content.dart';
+import 'package:musplay/data/repositories/favorites_cache_repository.dart';
 import 'package:musplay/features/cache/application/cache_controller.dart';
+import 'package:musplay/features/favorites/application/favorites_controller.dart';
 import 'package:musplay/features/favorites/presentation/favorites_page.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
+import 'package:musplay/features/playlist/application/local_library_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_playback.dart';
@@ -110,10 +115,26 @@ Future<_Fixtures> _pumpFavorites(
 }
 
 class _ApiFixture {
-  _ApiFixture({this.online = true, this.payload = const []});
+  _ApiFixture({
+    this.online = true,
+    this.payload = const [],
+    this.medias,
+  });
 
   final bool online;
   final List<int> payload;
+  final List<Map<String, dynamic>>? medias;
+
+  List<Map<String, dynamic>> get _mediaList => medias ?? [
+    {
+      'aid': 170001,
+      'bvid': 'BV1xx411c7mD',
+      'title': '收藏的视频',
+      'duration': 242,
+      'cover': 'https://img.example/cover.png',
+      'upper': {'mid': 1, 'name': 'UP 主'},
+    },
+  ];
 
   _FakeAdapter build() {
     return _FakeAdapter((options) {
@@ -167,7 +188,7 @@ class _ApiFixture {
               {
                 'id': 100,
                 'title': '默认收藏夹',
-                'media_count': 1,
+                'media_count': _mediaList.length,
                 'cover': 'https://img.example/folder.png',
               },
             ],
@@ -180,16 +201,7 @@ class _ApiFixture {
           'data': {
             'info': {'title': '默认收藏夹'},
             'has_more': false,
-            'medias': [
-              {
-                'aid': 170001,
-                'bvid': 'BV1xx411c7mD',
-                'title': '收藏的视频',
-                'duration': 242,
-                'cover': 'https://img.example/cover.png',
-                'upper': {'mid': 1, 'name': 'UP 主'},
-              },
-            ],
+            'medias': _mediaList,
           },
         });
       }
@@ -211,6 +223,9 @@ class _ApiFixture {
             ],
           },
         });
+      }
+      if (path == '/x/v3/fav/resource/deal') {
+        return _json({'code': 0, 'data': {}});
       }
       if (path == '/x/player/wbi/playurl') {
         return _json({
@@ -292,6 +307,20 @@ void main() {
     expect(saved.pages[100]!.items.single.coverPath, isNotNull);
     expect(saved.pages[100]!.items.single.coverPath, contains('favorites'));
     expect(saved.pages[100]!.items.single.coverPath, contains('100'));
+    // 下载完成后当前页面状态应立即回填本地缩略图路径，不再继续加载网络图片。
+    for (var i = 0; i < 100; i++) {
+      final state = online.container.read(favoritesControllerProvider).value;
+      if (state != null && state.items.single.coverPath != null) break;
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+    }
+    final stateAfterCovers = online.container
+        .read(favoritesControllerProvider)
+        .value!;
+    expect(stateAfterCovers.items.single.coverPath, isNotNull);
+    expect(stateAfterCovers.items.single.coverPath, contains('favorites'));
     for (final path in [
       saved.folders.single.coverPath!,
       saved.pages[100]!.items.single.coverPath!,
@@ -402,5 +431,233 @@ void main() {
       contains('favorites${Platform.pathSeparator}100'),
     );
     expect(offlineAdapter.requests.length, beforePlay);
+  });
+
+  testWidgets('批量移出收藏夹并自动清除歌曲本地缓存', (tester) async {
+    const coverUrl1 = 'https://img.example/cover1.png';
+    const coverUrl2 = 'https://img.example/cover2.png';
+    final medias = [
+      {
+        'aid': 170001,
+        'bvid': 'BV1xx411c7mD',
+        'title': '缓存歌曲一',
+        'duration': 242,
+        'cover': coverUrl1,
+        'upper': {'mid': 1, 'name': 'UP 主甲'},
+      },
+      {
+        'aid': 170002,
+        'bvid': 'BV1yy411c7mE',
+        'title': '缓存歌曲二',
+        'duration': 188,
+        'cover': coverUrl2,
+        'upper': {'mid': 2, 'name': 'UP 主乙'},
+      },
+    ];
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final appDataDirectory = Directory.systemTemp.createTempSync(
+      'musplay-fav-batch-',
+    );
+    addTearDown(() {
+      if (appDataDirectory.existsSync()) {
+        appDataDirectory.deleteSync(recursive: true);
+      }
+    });
+    final storagePaths = AppStoragePaths(appDataDirectory);
+    storagePaths.ensureDirectories();
+    final folderDirectory = storagePaths.folderDirectory('100');
+    folderDirectory.createSync(recursive: true);
+    final audioFile1 = File(
+      '${folderDirectory.path}${Platform.pathSeparator}audio_one.m4s',
+    );
+    final audioFile2 = File(
+      '${folderDirectory.path}${Platform.pathSeparator}audio_two.m4s',
+    );
+    audioFile1.writeAsBytesSync([1, 2, 3]);
+    audioFile2.writeAsBytesSync([4, 5, 6]);
+
+    final adapter = _ApiFixture(online: true, medias: medias).build();
+    final seedRepository = FavoritesCacheRepository(
+      storagePaths,
+      createBilibiliDio(adapter: adapter),
+    );
+    await seedRepository.save(
+      CachedFavorites(
+        folders: const [
+          FavoriteFolder(
+            mediaId: 100,
+            title: '默认收藏夹',
+            mediaCount: 2,
+            coverUrl: '',
+          ),
+        ],
+        selectedFolderId: 100,
+        pages: {
+          100: CachedFavoritePage(
+            items: [
+              FavoriteVideo(
+                aid: 170001,
+                bvid: 'BV1xx411c7mD',
+                title: '缓存歌曲一',
+                author: 'UP 主甲',
+                coverUrl: '',
+                durationSeconds: 242,
+                audioPath: audioFile1.path,
+              ),
+              FavoriteVideo(
+                aid: 170002,
+                bvid: 'BV1yy411c7mE',
+                title: '缓存歌曲二',
+                author: 'UP 主乙',
+                coverUrl: '',
+                durationSeconds: 188,
+                audioPath: audioFile2.path,
+              ),
+            ],
+            hasMore: false,
+            page: 1,
+          ),
+        },
+      ),
+    );
+    seedRepository.dispose();
+
+    CacheTask makeTask(int index, File file) {
+      final aid = index == 0 ? 170001 : 170002;
+      final bvid = index == 0 ? 'BV1xx411c7mD' : 'BV1yy411c7mE';
+      final title = index == 0 ? '缓存歌曲一' : '缓存歌曲二';
+      return CacheTask(
+        id: '$bvid:1001|30280|dash',
+        track: StoredTrack(
+          id: '$bvid:1001',
+          title: title,
+          author: index == 0 ? 'UP 主甲' : 'UP 主乙',
+          coverUrl: '',
+          bvid: bvid,
+          aid: aid,
+          cid: 1001,
+          durationMs: (index == 0 ? 242 : 188) * 1000,
+          localPath: file.path,
+          favoriteFolderId: 100,
+        ),
+        streamId: 30280,
+        qualityLabel: '192K',
+        status: CacheStatus.completed,
+        receivedBytes: 3,
+        totalBytes: 3,
+        createdAtMs: 1,
+        localPath: file.path,
+      );
+    }
+
+    SharedPreferences.setMockInitialValues({
+      'library.cache_tasks': jsonEncode([
+        makeTask(0, audioFile1).toJson(),
+        makeTask(1, audioFile2).toJson(),
+      ]),
+    });
+    final preferences = await SharedPreferences.getInstance();
+    final fixtures = await _pumpFavorites(
+      tester,
+      preferences: preferences,
+      secureStore: secureStore,
+      adapter: adapter,
+      storagePaths: storagePaths,
+    );
+    final container = fixtures.container;
+    expect(find.text('缓存歌曲一'), findsOneWidget);
+    expect(find.text('缓存歌曲二'), findsOneWidget);
+
+    final repository = container.read(favoritesCacheRepositoryProvider);
+    String? coverPath1;
+    String? coverPath2;
+    for (var i = 0; i < 200; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      coverPath1 = repository.coverPathFor(folderId: 100, url: coverUrl1);
+      coverPath2 = repository.coverPathFor(folderId: 100, url: coverUrl2);
+      if (coverPath1 != null && coverPath2 != null) break;
+    }
+    expect(coverPath1, isNotNull);
+    expect(coverPath2, isNotNull);
+    expect(File(coverPath1!).existsSync(), isTrue);
+    expect(File(coverPath2!).existsSync(), isTrue);
+
+    await tester.tap(find.text('批量操作'));
+    await tester.pump();
+    expect(find.byType(Checkbox), findsNWidgets(2));
+    await tester.tap(find.byType(Checkbox).at(0));
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    expect(find.text('已选 2 首'), findsOneWidget);
+
+    await tester.tap(find.text('移出收藏夹（2）'));
+    await tester.pumpAndSettle();
+    expect(find.text('移出收藏夹？'), findsOneWidget);
+    expect(find.textContaining('清除它们的本地缓存'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '移出'));
+    await tester.pump();
+    for (var i = 0; i < 200; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      if (container.read(cacheControllerProvider).isEmpty &&
+          !audioFile1.existsSync() &&
+          !audioFile2.existsSync() &&
+          !File(coverPath1).existsSync() &&
+          !File(coverPath2).existsSync()) {
+        break;
+      }
+    }
+    await tester.pump();
+
+    final dealRequests = adapter.requests
+        .where((request) => request.uri.path == '/x/v3/fav/resource/deal')
+        .toList();
+    expect(dealRequests, hasLength(2));
+    expect(
+      dealRequests.map((request) => request.data['rid']).toSet(),
+      {170001, 170002},
+    );
+    expect(
+      dealRequests.every(
+        (request) => request.data['del_media_ids'] == '100',
+      ),
+      isTrue,
+    );
+    expect(find.text('收藏夹是空的'), findsOneWidget);
+    expect(find.text('默认收藏夹 · 0'), findsOneWidget);
+    expect(container.read(cacheControllerProvider), isEmpty);
+    expect(container.read(localLibraryRepositoryProvider).loadCacheTasks(), isEmpty);
+    expect(audioFile1.existsSync(), isFalse);
+    expect(audioFile2.existsSync(), isFalse);
+    expect(File(coverPath1).existsSync(), isFalse);
+    expect(File(coverPath2).existsSync(), isFalse);
+
+    final snapshot = repository.load()!;
+    expect(snapshot.pages[100]!.items, isEmpty);
+    final raw = jsonDecode(
+      storagePaths.favoritesMetadataFile.readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect((raw['audio_refs'] as Map).containsKey('BV1xx411c7mD'), isFalse);
+    expect((raw['audio_refs'] as Map).containsKey('BV1yy411c7mE'), isFalse);
+    final pageItems =
+        (((raw['pages'] as Map)['100'] as Map)['items'] as List);
+    expect(pageItems, isEmpty);
   });
 }

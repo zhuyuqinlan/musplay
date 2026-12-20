@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/bilibili_exception.dart';
@@ -6,6 +8,7 @@ import '../../../data/models/auth_state.dart';
 import '../../../data/models/user_content.dart';
 import '../../../data/repositories/favorites_cache_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../cache/application/cache_controller.dart';
 import 'favorite_visibility_controller.dart';
 
 /// 收藏夹列表（设置页与主界面共用，仅需登录）。
@@ -127,6 +130,60 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
     );
   }
 
+  FavoriteFolder _withCachedFolderCover(FavoriteFolder folder) {
+    final local = _cache.coverPathFor(
+      folderId: folder.mediaId,
+      url: folder.coverUrl,
+      isFolderCover: true,
+    );
+    if (local == null || local == folder.coverPath) return folder;
+    return folder.copyWith(coverPath: local);
+  }
+
+  FavoriteVideo _withCachedVideoCover(FavoriteVideo item, int folderId) {
+    final local = _cache.coverPathFor(folderId: folderId, url: item.coverUrl);
+    if (local == null || local == item.coverPath) return item;
+    return item.copyWith(coverPath: local);
+  }
+
+  List<FavoriteVideo> _withCachedVideoCovers(
+    Iterable<FavoriteVideo> items,
+    int folderId,
+  ) => List.unmodifiable(
+    items.map((item) => _withCachedVideoCover(item, folderId)),
+  );
+
+  /// 后台缩略图下载完成后回填本地路径，避免继续走网络图片。
+  void _scheduleCoverRefresh() {
+    unawaited(_refreshCoversAfterDownloads());
+  }
+
+  Future<void> _refreshCoversAfterDownloads() async {
+    await _cache.waitForCovers();
+    if (!ref.mounted) return;
+    _allFolders = List.unmodifiable(_allFolders.map(_withCachedFolderCover));
+    _pages = {
+      for (final entry in _pages.entries)
+        entry.key: CachedFavoritePage(
+          items: _withCachedVideoCovers(entry.value.items, entry.key),
+          hasMore: entry.value.hasMore,
+          page: entry.value.page,
+        ),
+    };
+    final snapshot = state;
+    if (snapshot.isLoading || !snapshot.hasValue) return;
+    final current = snapshot.value!;
+    final selectedId = current.selectedFolderId;
+    state = AsyncData(
+      current.copyWith(
+        folders: List.unmodifiable(current.folders.map(_withCachedFolderCover)),
+        items: selectedId == null
+            ? current.items
+            : _withCachedVideoCovers(current.items, selectedId),
+      ),
+    );
+  }
+
   int _pickFolderId(List<FavoriteFolder> folders) {
     final preferred = _selectedFolderId;
     if (preferred != null && folders.any((f) => f.mediaId == preferred)) {
@@ -144,31 +201,36 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
     final repository = ref.read(userContentRepositoryProvider);
     try {
       final allFolders = await repository.getFavoriteFolders(auth.user.mid);
-      _allFolders = List.unmodifiable(allFolders);
-      final validIds = allFolders.map((folder) => folder.mediaId).toSet();
+      _allFolders = List.unmodifiable(allFolders.map(_withCachedFolderCover));
+      final validIds = _allFolders.map((folder) => folder.mediaId).toSet();
       _pages.removeWhere((mediaId, _) => !validIds.contains(mediaId));
       final folders = List<FavoriteFolder>.unmodifiable(
-        allFolders.where((folder) => !hiddenFolderIds.contains(folder.mediaId)),
+        _allFolders.where(
+          (folder) => !hiddenFolderIds.contains(folder.mediaId),
+        ),
       );
       if (folders.isEmpty) {
         _selectedFolderId = null;
         await _saveCache(selectedFolderId: null);
-        return FavoritesState(hasAnyFolder: allFolders.isNotEmpty);
+        _scheduleCoverRefresh();
+        return FavoritesState(hasAnyFolder: _allFolders.isNotEmpty);
       }
       final selectedId = _pickFolderId(folders);
       _selectedFolderId = selectedId;
       final page = await repository.getFavoriteItems(selectedId);
+      final items = _withCachedVideoCovers(page.items, selectedId);
       _pages[selectedId] = CachedFavoritePage(
-        items: List.unmodifiable(page.items),
+        items: items,
         hasMore: page.hasMore,
         page: 1,
       );
       await _saveCache(selectedFolderId: selectedId);
+      _scheduleCoverRefresh();
       return FavoritesState(
         folders: folders,
         hasAnyFolder: true,
         selectedFolderId: selectedId,
-        items: List.unmodifiable(page.items),
+        items: items,
         hasMore: page.hasMore,
         page: 1,
       );
@@ -219,7 +281,7 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
       state = AsyncData(
         current.copyWith(
           selectedFolderId: folder.mediaId,
-          items: cached.items,
+          items: _withCachedVideoCovers(cached.items, folder.mediaId),
           hasMore: cached.hasMore,
           page: cached.page,
           loadingMore: false,
@@ -234,16 +296,18 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
       final page = await ref
           .read(userContentRepositoryProvider)
           .getFavoriteItems(folder.mediaId);
+      final items = _withCachedVideoCovers(page.items, folder.mediaId);
       _pages[folder.mediaId] = CachedFavoritePage(
-        items: List.unmodifiable(page.items),
+        items: items,
         hasMore: page.hasMore,
         page: 1,
       );
       await _saveCache(selectedFolderId: folder.mediaId);
+      _scheduleCoverRefresh();
       state = AsyncData(
         current.copyWith(
           selectedFolderId: folder.mediaId,
-          items: List.unmodifiable(page.items),
+          items: items,
           hasMore: page.hasMore,
           page: 1,
           loadingMore: false,
@@ -278,12 +342,13 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
       final next = await ref
           .read(userContentRepositoryProvider)
           .getFavoriteItems(folderId, page: current.page + 1);
+      final nextItems = _withCachedVideoCovers(next.items, folderId);
       final seen = current.items
           .map((item) => '${item.bvid}|${item.aid}')
           .toSet();
       final merged = [
         ...current.items,
-        ...next.items.where((item) => seen.add('${item.bvid}|${item.aid}')),
+        ...nextItems.where((item) => seen.add('${item.bvid}|${item.aid}')),
       ];
       _pages[folderId] = CachedFavoritePage(
         items: List.unmodifiable(merged),
@@ -291,6 +356,7 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
         page: current.page + 1,
       );
       await _saveCache(selectedFolderId: folderId);
+      _scheduleCoverRefresh();
       state = AsyncData(
         current.copyWith(
           items: List.unmodifiable(merged),
@@ -315,44 +381,85 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
     }
   }
 
-  bool _sameVideo(FavoriteVideo a, FavoriteVideo b) {
-    if (a.aid > 0 && b.aid > 0) return a.aid == b.aid;
-    if (a.bvid.isNotEmpty && b.bvid.isNotEmpty) return a.bvid == b.bvid;
-    return false;
+  /// 将视频移出指定收藏夹，并同步更新列表、分页缓存与本地快照。
+  Future<void> removeVideo(FavoriteVideo video, {required int folderId}) =>
+      removeVideos([video], folderId: folderId);
+
+  /// 批量将视频移出指定收藏夹，并自动清除这些歌曲的本地缓存。
+  Future<void> removeVideos(
+    Iterable<FavoriteVideo> videos, {
+    required int folderId,
+  }) async {
+    final seen = <String>{};
+    final targets = <FavoriteVideo>[];
+    for (final video in videos) {
+      if (video.aid <= 0) {
+        throw const BilibiliParseException('缺少视频 aid，无法移出收藏夹');
+      }
+      final key = video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}';
+      if (seen.add(key)) targets.add(video);
+    }
+    if (targets.isEmpty) return;
+
+    final repository = ref.read(userContentRepositoryProvider);
+    final removed = <FavoriteVideo>[];
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final video in targets) {
+      try {
+        await repository.removeFavorite(aid: video.aid, mediaId: folderId);
+        removed.add(video);
+      } catch (error, stackTrace) {
+        firstError = error;
+        firstStack = stackTrace;
+        break;
+      }
+    }
+    if (removed.isNotEmpty) {
+      await _applyRemovedVideos(removed, folderId: folderId);
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
   }
 
-  /// 将视频移出指定收藏夹，并同步更新列表、分页缓存与本地快照。
-  Future<void> removeVideo(FavoriteVideo video, {required int folderId}) async {
-    if (video.aid <= 0) {
-      throw const BilibiliParseException('缺少视频 aid，无法移出收藏夹');
+  Future<void> _applyRemovedVideos(
+    List<FavoriteVideo> removed, {
+    required int folderId,
+  }) async {
+    final removedKeys = <String>{
+      for (final video in removed)
+        video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}',
+    };
+    bool isRemoved(FavoriteVideo item) {
+      final key = item.bvid.isNotEmpty ? item.bvid : 'av${item.aid}';
+      return removedKeys.contains(key);
     }
-    await ref
-        .read(userContentRepositoryProvider)
-        .removeFavorite(aid: video.aid, mediaId: folderId);
 
     FavoriteFolder decrementFolder(FavoriteFolder folder) {
       if (folder.mediaId != folderId) return folder;
-      return folder.copyWith(
-        mediaCount: folder.mediaCount > 0 ? folder.mediaCount - 1 : 0,
-      );
+      final count = folder.mediaCount - removed.length;
+      return folder.copyWith(mediaCount: count > 0 ? count : 0);
     }
 
     _allFolders = List.unmodifiable(_allFolders.map(decrementFolder));
     final page = _pages[folderId];
     if (page != null) {
       _pages[folderId] = CachedFavoritePage(
-        items: List.unmodifiable(
-          page.items.where((item) => !_sameVideo(item, video)),
-        ),
+        items: List.unmodifiable(page.items.where((item) => !isRemoved(item))),
         hasMore: page.hasMore,
         page: page.page,
       );
     }
+    await ref
+        .read(cacheControllerProvider.notifier)
+        .clearCacheForVideos(removed, folderId: folderId);
+    await _saveCache(selectedFolderId: _selectedFolderId);
     final current = state.value;
     if (current != null) {
       final items = current.selectedFolderId == folderId
           ? List<FavoriteVideo>.unmodifiable(
-              current.items.where((item) => !_sameVideo(item, video)),
+              current.items.where((item) => !isRemoved(item)),
             )
           : current.items;
       state = AsyncData(
@@ -362,7 +469,6 @@ class FavoritesController extends AsyncNotifier<FavoritesState> {
         ),
       );
     }
-    await _saveCache(selectedFolderId: _selectedFolderId);
     ref.invalidate(favoriteFoldersProvider);
   }
 
