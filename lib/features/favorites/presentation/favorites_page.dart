@@ -47,10 +47,38 @@ class _BilibiliFavoritesView extends ConsumerStatefulWidget {
 
 class _BilibiliFavoritesViewState
     extends ConsumerState<_BilibiliFavoritesView> {
+  final ScrollController _scrollController = ScrollController();
   bool _playing = false;
   bool _removing = false;
   bool _selectionMode = false;
   final Set<String> _selectedKeys = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.pixels < position.maxScrollExtent - 240) return;
+    final state = ref.read(favoritesControllerProvider).value;
+    if (state == null ||
+        !state.hasMore ||
+        state.loadingMore ||
+        state.loadMoreError != null) {
+      return;
+    }
+    ref.read(favoritesControllerProvider.notifier).loadMore();
+  }
 
   static String _videoKey(FavoriteVideo video) =>
       video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}';
@@ -368,7 +396,10 @@ class _BilibiliFavoritesViewState
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.delete_outline_rounded, size: 20),
+                            : const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                              ),
                         label: Text(
                           selectedVideos.isEmpty
                               ? '移出收藏夹'
@@ -405,6 +436,7 @@ class _BilibiliFavoritesViewState
                           message: '该收藏夹里还没有可播放的视频。',
                         )
                       : ListView.builder(
+                          controller: _scrollController,
                           itemCount:
                               state.items.length +
                               (state.hasMore || state.loadMoreError != null
@@ -721,33 +753,47 @@ class _LoadMoreFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppTokens.space4),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (errorMessage == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppTokens.space4),
+        child: Center(
+          child: Text(
+            '继续下滑自动加载更多',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppTokens.space4),
       child: Center(
-        child: loading
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (errorMessage != null) ...[
-                    Text(
-                      '加载失败',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                    const SizedBox(height: AppTokens.space1),
-                  ],
-                  TextButton(
-                    onPressed: onTap,
-                    child: Text(errorMessage == null ? '加载更多' : '重试'),
-                  ),
-                ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '加载失败',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
               ),
+            ),
+            const SizedBox(height: AppTokens.space1),
+            TextButton(onPressed: onTap, child: const Text('重试')),
+          ],
+        ),
       ),
     );
   }

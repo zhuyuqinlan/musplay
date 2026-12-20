@@ -1,4 +1,5 @@
 import '../../../data/models/local_library.dart';
+import '../../../data/models/user_content.dart';
 import '../../../data/models/video_detail.dart';
 
 /// 播放队列中的曲目。
@@ -80,6 +81,52 @@ class PlaybackItem {
       duration: track.duration,
       localPath: track.localPath,
       favoriteFolderId: favoriteFolderId ?? track.favoriteFolderId,
+    );
+  }
+
+  /// 从收藏夹条目构造队列项；不触发网络请求。
+  ///
+  /// 未缓存曲目使用 `cid = 0`，播放时再按需解析详情补全 cid。
+  factory PlaybackItem.fromFavoriteVideo(
+    FavoriteVideo video, {
+    int? favoriteFolderId,
+    String? localPath,
+    int cid = 0,
+  }) {
+    final videoKey = video.bvid.isNotEmpty ? video.bvid : 'av${video.aid}';
+    return PlaybackItem(
+      id: '$videoKey:$cid',
+      title: video.title.isEmpty ? '未命名视频' : video.title,
+      author: video.author,
+      coverUrl: video.coverUrl,
+      coverPath: video.coverPath,
+      bvid: video.bvid,
+      aid: video.aid,
+      cid: cid,
+      duration: Duration(
+        seconds: video.durationSeconds < 0 ? 0 : video.durationSeconds,
+      ),
+      localPath: localPath,
+      favoriteFolderId: favoriteFolderId,
+    );
+  }
+
+  /// 补全详情解析出的 cid。
+  PlaybackItem withResolvedCid(int resolvedCid) {
+    if (resolvedCid <= 0 || resolvedCid == cid) return this;
+    final videoKey = bvid.isNotEmpty ? bvid : 'av$aid';
+    return PlaybackItem(
+      id: '$videoKey:$resolvedCid',
+      title: title,
+      author: author,
+      coverUrl: coverUrl,
+      coverPath: coverPath,
+      bvid: bvid,
+      aid: aid,
+      cid: resolvedCid,
+      duration: duration,
+      localPath: localPath,
+      favoriteFolderId: favoriteFolderId,
     );
   }
 

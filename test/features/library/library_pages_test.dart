@@ -14,6 +14,7 @@ import 'package:musplay/core/storage/preferences.dart';
 import 'package:musplay/core/storage/secure_store.dart';
 import 'package:musplay/data/data_providers.dart';
 import 'package:musplay/features/favorites/application/favorite_visibility_controller.dart';
+import 'package:musplay/features/favorites/application/favorites_controller.dart';
 import 'package:musplay/features/favorites/presentation/favorites_page.dart';
 import 'package:musplay/features/history/presentation/history_page.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
@@ -730,5 +731,108 @@ void main() {
     final coordinator = container.read(playbackCoordinatorProvider);
     expect(coordinator.state.queue.map((item) => item.id).toList(), ['a', 'b']);
     expect(coordinator.state.currentItem?.id, 'b');
+  });
+
+  testWidgets('收藏夹列表滚动到底部附近自动加载下一页', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final requestedPages = <int>[];
+    List<Map<String, dynamic>> mediaForPage(int page) {
+      if (page == 1) {
+        return [
+          for (var i = 1; i <= 15; i++)
+            {
+              'aid': 170000 + i,
+              'bvid': 'BV1xx411c${i.toString().padLeft(4, '0')}',
+              'title': '第一页歌曲 $i',
+              'duration': 60,
+              'upper': {'mid': 1, 'name': 'UP 主'},
+            },
+        ];
+      }
+      return [
+        {
+          'aid': 180001,
+          'bvid': 'BV1yy411c70001',
+          'title': '第二页歌曲',
+          'duration': 70,
+          'upper': {'mid': 1, 'name': 'UP 主'},
+        },
+      ];
+    }
+
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 16},
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/list') {
+        final page =
+            int.tryParse('${options.queryParameters['pn'] ?? '1'}') ?? 1;
+        requestedPages.add(page);
+        return _json({
+          'code': 0,
+          'data': {
+            'info': {'title': '默认收藏夹'},
+            'has_more': page == 1,
+            'medias': mediaForPage(page),
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    final container = await _pumpPage(
+      tester,
+      const FavoritesPage(),
+      secureStore: secureStore,
+      dio: createBilibiliDio(adapter: adapter),
+    );
+    expect(requestedPages, [1]);
+    expect(find.text('加载更多'), findsNothing);
+    expect(
+      container.read(favoritesControllerProvider).value!.items,
+      hasLength(15),
+    );
+
+    await tester.drag(find.byType(ListView).last, const Offset(0, -4000));
+    await tester.pumpAndSettle();
+
+    expect(requestedPages, [1, 2]);
+    expect(
+      container.read(favoritesControllerProvider).value!.items,
+      hasLength(16),
+    );
   });
 }

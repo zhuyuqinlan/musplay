@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,19 +19,40 @@ import '../../../core/storage/preferences.dart';
 /// 桌面播放引擎初始化失败时的提示信息；由 main() 在初始化失败时覆盖。
 final engineInitErrorProvider = Provider<String?>((ref) => null);
 
-/// 根据队列项解析音频流（始终使用当前可用的最佳音质）。
+String? _existingLocalAudio(String? path) {
+  if (path == null || path.isEmpty) return null;
+  final file = File(path);
+  return file.existsSync() && file.lengthSync() > 0 ? path : null;
+}
+
+/// 根据队列项解析音频流：优先使用本地缓存音频，其次按最佳音质请求播放地址。
+///
+/// - [localPathResolver]：队列项未携带 `localPath` 时查找已缓存音频文件；
+/// - [detailResolver]：队列项来自收藏夹元数据且 `cid <= 0` 时补全详情 cid。
 Future<AudioStream?> resolvePlaybackStream(
   AudioStreamRepository repository,
   PlaybackItem item, {
   bool forceRefresh = false,
+  Future<String?> Function(PlaybackItem item)? localPathResolver,
+  Future<PlaybackItem?> Function(PlaybackItem item)? detailResolver,
 }) async {
-  if (item.isLocal) {
-    return AudioStream.local(item.localPath!);
+  var localPath = _existingLocalAudio(item.localPath);
+  if (localPath == null && localPathResolver != null) {
+    localPath = _existingLocalAudio(await localPathResolver(item));
+  }
+  if (localPath != null) {
+    return AudioStream.local(localPath);
+  }
+  var target = item;
+  if (target.cid <= 0 && detailResolver != null) {
+    final resolved = await detailResolver(target);
+    if (resolved == null) return null;
+    target = resolved;
   }
   final result = await repository.resolve(
-    bvid: item.bvid.isEmpty ? null : item.bvid,
-    aid: item.aid > 0 ? item.aid : null,
-    cid: item.cid,
+    bvid: target.bvid.isEmpty ? null : target.bvid,
+    aid: target.aid > 0 ? target.aid : null,
+    cid: target.cid,
     forceRefresh: forceRefresh,
   );
   return result.bestAudio;
@@ -42,8 +64,31 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
   final preferences = ref.watch(sharedPreferencesProvider);
   final coordinator = PlaybackCoordinator(
     engine: JustAudioEngine(),
-    resolveStream: (item, {forceRefresh = false}) =>
-        resolvePlaybackStream(repository, item, forceRefresh: forceRefresh),
+    resolveStream: (item, {forceRefresh = false}) => resolvePlaybackStream(
+      repository,
+      item,
+      forceRefresh: forceRefresh,
+      localPathResolver: (target) async {
+        final cached = ref
+            .read(cacheControllerProvider.notifier)
+            .cachedTrackFor(bvid: target.bvid, aid: target.aid);
+        final fromTask = _existingLocalAudio(cached?.localPath);
+        if (fromTask != null) return fromTask;
+        return ref
+            .read(favoritesCacheRepositoryProvider)
+            .audioPathFor(bvid: target.bvid, aid: target.aid);
+      },
+      detailResolver: (target) async {
+        final detail = await ref
+            .read(videoRepositoryProvider)
+            .getVideoDetail(
+              bvid: target.bvid.isEmpty ? null : target.bvid,
+              aid: target.aid > 0 ? target.aid : null,
+            );
+        if (detail.cid <= 0) return null;
+        return target.withResolvedCid(detail.cid);
+      },
+    ),
     positionStore: SharedPreferencesPlaybackPositionStore(preferences),
     queueStore: SharedPreferencesPlaybackQueueStore(preferences),
     engineInitError: ref.watch(engineInitErrorProvider),

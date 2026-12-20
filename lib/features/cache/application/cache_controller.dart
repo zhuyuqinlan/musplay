@@ -113,17 +113,32 @@ class CacheController extends Notifier<List<CacheTask>> {
       if (task.status == CacheStatus.failed) continue;
       if (_matchesTrack(task.track, item.bvid, item.aid)) return;
     }
+    var targetItem = item;
+    if (targetItem.cid <= 0) {
+      try {
+        final detail = await ref
+            .read(videoRepositoryProvider)
+            .getVideoDetail(
+              bvid: item.bvid.isEmpty ? null : item.bvid,
+              aid: item.aid > 0 ? item.aid : null,
+            );
+        if (detail.cid <= 0) return;
+        targetItem = item.withResolvedCid(detail.cid);
+      } catch (_) {
+        return;
+      }
+    }
     try {
       final result = await ref
           .read(audioStreamRepositoryProvider)
           .resolve(
-            bvid: item.bvid.isEmpty ? null : item.bvid,
-            aid: item.aid > 0 ? item.aid : null,
-            cid: item.cid,
+            bvid: targetItem.bvid.isEmpty ? null : targetItem.bvid,
+            aid: targetItem.aid > 0 ? targetItem.aid : null,
+            cid: targetItem.cid,
           );
       final stream = result.bestAudio;
       if (stream == null) return;
-      await enqueue(item, stream);
+      await enqueue(targetItem, stream);
     } catch (_) {
       // 自动缓存失败不打断播放
     }

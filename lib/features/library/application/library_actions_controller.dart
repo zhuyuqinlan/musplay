@@ -203,18 +203,27 @@ class LibraryActions {
     }
   }
 
+  String? _existingLocalAudio(String? path) {
+    if (path == null || path.isEmpty) return null;
+    final file = File(path);
+    return file.existsSync() && file.lengthSync() > 0 ? path : null;
+  }
+
   /// 本地已有缓存音频时的播放项（不触发网络请求）。
   PlaybackItem? _localFavoriteItem(
     FavoriteVideo video, {
     required int favoriteFolderId,
   }) {
     final cached = _cachedTrack(bvid: video.bvid, aid: video.aid);
-    final localPath = cached?.localPath ?? video.audioPath;
-    if (localPath == null ||
-        localPath.isEmpty ||
-        !File(localPath).existsSync()) {
-      return null;
-    }
+    final localPath =
+        _existingLocalAudio(cached?.localPath) ??
+        _existingLocalAudio(video.audioPath) ??
+        _existingLocalAudio(
+          _ref
+              .read(favoritesCacheRepositoryProvider)
+              .audioPathFor(bvid: video.bvid, aid: video.aid),
+        );
+    if (localPath == null) return null;
     final track = cached != null
         ? cached.copyWith(
             localPath: localPath,
@@ -222,17 +231,31 @@ class LibraryActions {
           )
         : StoredTrack(
             id: '${video.bvid.isEmpty ? 'av${video.aid}' : video.bvid}:0',
-            title: video.title,
+            title: video.title.isEmpty ? '未命名视频' : video.title,
             author: video.author,
             coverUrl: video.coverUrl,
             bvid: video.bvid,
             aid: video.aid,
             cid: 0,
-            durationMs: video.durationSeconds * 1000,
+            durationMs:
+                (video.durationSeconds < 0 ? 0 : video.durationSeconds) * 1000,
             localPath: localPath,
             favoriteFolderId: favoriteFolderId,
           );
     return PlaybackItem.fromStoredTrack(track, coverPath: video.coverPath);
+  }
+
+  /// 收藏夹条目的播放队列项：本地已缓存直接复用本地文件，否则仅用元数据占位，
+  /// 播放时由协调器按需解析详情与音频流（避免预解析整页触发大量网络请求）。
+  PlaybackItem _favoritePlaybackItem(
+    FavoriteVideo video, {
+    required int favoriteFolderId,
+  }) {
+    return _localFavoriteItem(video, favoriteFolderId: favoriteFolderId) ??
+        PlaybackItem.fromFavoriteVideo(
+          video,
+          favoriteFolderId: favoriteFolderId,
+        );
   }
 
   /// 播放收藏夹中的视频：若本地已有缓存音频则直接离线播放，否则解析后播放并自动缓存。
@@ -255,6 +278,9 @@ class LibraryActions {
   }
 
   /// 从收藏夹当前已加载列表播放：以该列表作为队列，并从 [startIndex] 开始。
+  ///
+  /// 全程同步构造队列，已缓存曲目直接读本地文件，未缓存曲目播放时再解析，
+  /// 断网时点击已缓存曲目不会被其他条目的网络请求阻塞。
   Future<ActionResult> playFavoriteVideos(
     List<FavoriteVideo> videos, {
     required int favoriteFolderId,
@@ -264,36 +290,16 @@ class LibraryActions {
       return const ActionResult.failure('收藏夹是空的');
     }
     try {
-      final resolved = <({FavoriteVideo video, PlaybackItem item})>[];
-      for (var i = 0; i < videos.length; i += 4) {
-        final end = i + 4 > videos.length ? videos.length : i + 4;
-        final batch = videos.sublist(i, end);
-        final results = await Future.wait(
-          batch.map((video) => _resolveFavoriteItem(video, favoriteFolderId)),
-        );
-        for (var j = 0; j < batch.length; j++) {
-          final item = results[j];
-          if (item != null) resolved.add((video: batch[j], item: item));
-        }
-      }
-      if (resolved.isEmpty) {
-        return const ActionResult.failure('收藏夹中没有可播放的视频');
-      }
+      final items = [
+        for (final video in videos)
+          _favoritePlaybackItem(video, favoriteFolderId: favoriteFolderId),
+      ];
       final target = startIndex.clamp(0, videos.length - 1);
-      final targetVideo = videos[target];
-      var resolvedIndex = resolved.indexWhere(
-        (entry) =>
-            (targetVideo.bvid.isNotEmpty &&
-                entry.video.bvid == targetVideo.bvid) ||
-            (targetVideo.aid > 0 && entry.video.aid == targetVideo.aid),
-      );
-      if (resolvedIndex < 0) {
-        return const ActionResult.failure('该视频暂时无法播放');
-      }
-      await _ref.read(playbackCoordinatorProvider).playQueue([
-        for (final entry in resolved) entry.item,
-      ], startIndex: resolvedIndex);
-      return ActionResult.success('正在播放 · ${targetVideo.title}');
+      await _ref
+          .read(playbackCoordinatorProvider)
+          .playQueue(items, startIndex: target);
+      final title = videos[target].title;
+      return ActionResult.success('正在播放 · ${title.isEmpty ? '未命名视频' : title}');
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
@@ -375,18 +381,10 @@ class LibraryActions {
         return const ActionResult.failure('收藏夹是空的');
       }
 
-      final items = <PlaybackItem>[];
-      const batchSize = 4;
-      for (var i = 0; i < videos.length; i += batchSize) {
-        final end = i + batchSize > videos.length
-            ? videos.length
-            : i + batchSize;
-        final batch = videos.sublist(i, end);
-        final resolved = await Future.wait(
-          batch.map((video) => _resolveFavoriteItem(video, mediaId)),
-        );
-        items.addAll(resolved.whereType<PlaybackItem>());
-      }
+      final items = [
+        for (final video in videos)
+          _favoritePlaybackItem(video, favoriteFolderId: mediaId),
+      ];
       if (items.isEmpty) {
         return const ActionResult.failure('收藏夹中没有可播放的视频');
       }
@@ -447,32 +445,6 @@ class LibraryActions {
           ?.pages[mediaId];
       if (cached == null) rethrow;
       return List.unmodifiable(cached.items);
-    }
-  }
-
-  Future<PlaybackItem?> _resolveFavoriteItem(
-    FavoriteVideo video,
-    int favoriteFolderId,
-  ) async {
-    final localItem = _localFavoriteItem(
-      video,
-      favoriteFolderId: favoriteFolderId,
-    );
-    if (localItem != null) return localItem;
-    try {
-      final detail = await _ref
-          .read(videoRepositoryProvider)
-          .getVideoDetail(
-            bvid: video.bvid.isNotEmpty ? video.bvid : null,
-            aid: video.aid > 0 ? video.aid : null,
-          );
-      return playbackItemFromDetail(
-        detail,
-        favoriteFolderId: favoriteFolderId,
-        coverPath: video.coverPath,
-      );
-    } catch (_) {
-      return null;
     }
   }
 
