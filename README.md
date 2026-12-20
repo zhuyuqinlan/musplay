@@ -192,9 +192,9 @@ flutter run -d windows    # 需在 Windows 主机执行
 # 导入发布公钥（Release 附带）
 gpg --import musplay-signing-key.asc
 # DEB
-./musplay-verify-deb-signature.sh musplay-1.0.3-linux-amd64.deb
+./musplay-verify-deb-signature.sh musplay-1.0.4-linux-amd64.deb
 # RPM
-rpm --checksig musplay-1.0.3-linux-amd64.rpm
+rpm --checksig musplay-1.0.4-linux-amd64.rpm
 # 全部产物
 sha256sum -c SHA256SUMS
 gpg --verify SHA256SUMS.asc SHA256SUMS

@@ -35,9 +35,10 @@ class _FakeAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  testWidgets('视频评论区只读展示评论、楼中楼预览并支持加载更多', (tester) async {
+  testWidgets('视频评论区只读展示评论、楼中楼预览并自动加载后续评论', (tester) async {
     final adapter = _FakeAdapter((options) {
-      final cursor = int.tryParse('${options.queryParameters['next'] ?? '0'}') ?? 0;
+      final cursor =
+          int.tryParse('${options.queryParameters['next'] ?? '0'}') ?? 0;
       if (cursor == 0) {
         return _json({
           'code': 0,
@@ -136,20 +137,19 @@ void main() {
     expect(find.textContaining('😂'), findsOneWidget);
     expect(find.textContaining('楼中楼预览'), findsOneWidget);
     expect(_bilibiliEmoteImages(tester), hasLength(2));
-    expect(find.text('加载更多评论'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
 
-    await tester.tap(find.text('加载更多评论'));
-    await tester.pumpAndSettle();
-
+    // 首屏内容不足以滚动时也会自动加载下一页，无需手动点击。
     expect(find.text('第二页评论'), findsOneWidget);
-    expect(find.text('加载更多评论'), findsNothing);
+    expect(find.text('继续下滑自动加载更多'), findsNothing);
+    expect(find.byTooltip('回到第一条评论'), findsNothing);
   });
 
   testWidgets('评论量很大时游标分页返回空页不会清空总数或头部', (tester) async {
     final adapter = _FakeAdapter((options) {
-      final cursor = int.tryParse('${options.queryParameters['next'] ?? '0'}') ?? 0;
+      final cursor =
+          int.tryParse('${options.queryParameters['next'] ?? '0'}') ?? 0;
       if (cursor == 0) {
         return _json({
           'code': 0,
@@ -203,14 +203,97 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('共 243981 条'), findsOneWidget);
-    expect(find.text('热门评论'), findsOneWidget);
-    await tester.tap(find.text('加载更多评论'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('共 243981 条'), findsOneWidget);
     expect(find.text('共 0 条'), findsNothing);
     expect(find.text('热门评论'), findsOneWidget);
-    expect(find.text('加载更多评论'), findsNothing);
+    expect(find.text('继续下滑自动加载更多'), findsNothing);
+  });
+
+  testWidgets('滚动到底部自动加载下一页，并可一键回到第一条评论', (tester) async {
+    var nextPageRequests = 0;
+    final adapter = _FakeAdapter((options) {
+      final cursor =
+          int.tryParse('${options.queryParameters['next'] ?? '0'}') ?? 0;
+      if (cursor == 0) {
+        return _json({
+          'code': 0,
+          'data': {
+            'cursor': {'is_end': false, 'next': 2, 'all_count': 11},
+            'replies': [
+              for (var i = 1; i <= 10; i++)
+                {
+                  'rpid': 2000 + i,
+                  'ctime': 1700000000,
+                  'like': i,
+                  'rcount': 0,
+                  'member': {'mid': i, 'uname': '用户$i', 'avatar': ''},
+                  'content': {'message': '第一页评论 $i'},
+                },
+            ],
+          },
+        });
+      }
+      nextPageRequests++;
+      return _json({
+        'code': 0,
+        'data': {
+          'cursor': {'is_end': true, 'next': 0, 'all_count': 11},
+          'replies': [
+            {
+              'rpid': 3001,
+              'ctime': 1700000000,
+              'like': 1,
+              'rcount': 0,
+              'member': {'mid': 99, 'uname': '末页用户', 'avatar': ''},
+              'content': {'message': '第二页自动加载评论'},
+            },
+          ],
+        },
+      });
+    });
+    final container = ProviderContainer(
+      overrides: [
+        secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+        dioProvider.overrideWithValue(createBilibiliDio(adapter: adapter)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 600,
+                height: 360,
+                child: VideoCommentsPanel(aid: 170001),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(nextPageRequests, 0);
+    expect(find.text('第一页评论 1'), findsOneWidget);
+    expect(find.text('第二页自动加载评论'), findsNothing);
+    expect(find.byTooltip('回到第一条评论'), findsNothing);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+
+    expect(nextPageRequests, 1);
+    expect(find.text('第二页自动加载评论'), findsOneWidget);
+    expect(find.text('继续下滑自动加载更多'), findsNothing);
+    expect(find.text('回到第一条'), findsOneWidget);
+
+    await tester.tap(find.text('回到第一条'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('回到第一条'), findsNothing);
+    expect(find.text('第一页评论 1'), findsOneWidget);
   });
 
   testWidgets('懒加载评论区进入视口附近后才请求评论', (tester) async {

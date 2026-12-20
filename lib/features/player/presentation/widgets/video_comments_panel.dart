@@ -92,17 +92,93 @@ class _DeferredVideoCommentsPanelState
 }
 
 /// 视频详情页 / 音频播放页的 B 站评论区（只读浏览，不提供点赞 / 回复 / 输入）。
-class VideoCommentsPanel extends ConsumerWidget {
+class VideoCommentsPanel extends ConsumerStatefulWidget {
   const VideoCommentsPanel({super.key, required this.aid});
 
   final int aid;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VideoCommentsPanel> createState() => _VideoCommentsPanelState();
+}
+
+class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
+  final ScrollController _scrollController = ScrollController();
+  bool _showBackToFirst = false;
+  bool _loadCheckScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoCommentsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.aid != widget.aid) {
+      _showBackToFirst = false;
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+      _scheduleLoadCheck();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    _maybeLoadMore();
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 120;
+    if (shouldShow != _showBackToFirst && mounted) {
+      setState(() => _showBackToFirst = shouldShow);
+    }
+  }
+
+  /// 滚动接近底部时自动加载下一页。
+  void _maybeLoadMore() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.maxScrollExtent - position.pixels > 240) return;
+    final state = ref.read(videoCommentsProvider(widget.aid)).value;
+    if (state == null ||
+        !state.hasMore ||
+        state.loadingMore ||
+        state.loadMoreError != null) {
+      return;
+    }
+    ref.read(videoCommentsProvider(widget.aid).notifier).loadMore();
+  }
+
+  void _scheduleLoadCheck() {
+    if (_loadCheckScheduled) return;
+    _loadCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadCheckScheduled = false;
+      if (mounted) _maybeLoadMore();
+    });
+  }
+
+  Future<void> _scrollToFirst() async {
+    if (!_scrollController.hasClients) return;
+    await _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    if (aid <= 0) {
+    if (widget.aid <= 0) {
       return const _CommentsSurface(
         child: _CommentsPlaceholder(
           icon: Icons.comment_outlined,
@@ -112,8 +188,14 @@ class VideoCommentsPanel extends ConsumerWidget {
       );
     }
 
+    final aid = widget.aid;
     final async = ref.watch(videoCommentsProvider(aid));
+    if (async.hasValue) _scheduleLoadCheck();
     final total = async.value?.total;
+    final showBackToFirst =
+        _showBackToFirst &&
+        _scrollController.hasClients &&
+        _scrollController.offset > 120;
     return _CommentsSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -166,57 +248,95 @@ class VideoCommentsPanel extends ConsumerWidget {
             color: colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
           Expanded(
-            child: async.when(
-              loading: () => const _CommentsPlaceholder(
-                loading: true,
-                icon: Icons.forum_outlined,
-                title: '正在加载评论…',
-                message: '正在获取 Bilibili 评论，请稍候。',
-              ),
-              error: (error, stackTrace) => _CommentsPlaceholder(
-                icon: Icons.error_outline_rounded,
-                title: '无法加载评论',
-                message: errorMessageFor(error),
-                actionLabel: '重试',
-                onAction: () => ref.invalidate(videoCommentsProvider(aid)),
-              ),
-              data: (state) {
-                if (state.items.isEmpty) {
-                  return const _CommentsPlaceholder(
-                    icon: Icons.comment_outlined,
-                    title: '还没有评论',
-                    message: '该视频暂时没有可浏览的 B 站评论。',
-                  );
-                }
-                final showFooter =
-                    state.hasMore ||
-                    state.loadingMore ||
-                    state.loadMoreError != null;
-                return ListView.builder(
-                  padding: const EdgeInsets.only(bottom: AppTokens.space2),
-                  itemCount: state.items.length + (showFooter ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    if (index >= state.items.length) {
-                      return _CommentsFooter(
-                        loading: state.loadingMore,
-                        errorMessage: state.loadMoreError,
-                        onTap: () => ref
-                            .read(videoCommentsProvider(aid).notifier)
-                            .loadMore(),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: async.when(
+                    loading: () => const _CommentsPlaceholder(
+                      loading: true,
+                      icon: Icons.forum_outlined,
+                      title: '正在加载评论…',
+                      message: '正在获取 Bilibili 评论，请稍候。',
+                    ),
+                    error: (error, stackTrace) => _CommentsPlaceholder(
+                      icon: Icons.error_outline_rounded,
+                      title: '无法加载评论',
+                      message: errorMessageFor(error),
+                      actionLabel: '重试',
+                      onAction: () =>
+                          ref.invalidate(videoCommentsProvider(aid)),
+                    ),
+                    data: (state) {
+                      if (state.items.isEmpty) {
+                        return const _CommentsPlaceholder(
+                          icon: Icons.comment_outlined,
+                          title: '还没有评论',
+                          message: '该视频暂时没有可浏览的 B 站评论。',
+                        );
+                      }
+                      final showFooter =
+                          state.hasMore ||
+                          state.loadingMore ||
+                          state.loadMoreError != null;
+                      return ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.only(
+                          bottom: AppTokens.space2,
+                        ),
+                        itemCount: state.items.length + (showFooter ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (index >= state.items.length) {
+                            return _CommentsFooter(
+                              loading: state.loadingMore,
+                              errorMessage: state.loadMoreError,
+                              onTap: () => ref
+                                  .read(videoCommentsProvider(aid).notifier)
+                                  .loadMore(),
+                            );
+                          }
+                          final isLast =
+                              index == state.items.length - 1 && !showFooter;
+                          return _CommentTile(
+                            comment: state.items[index],
+                            showDivider: !isLast,
+                          );
+                        },
                       );
-                    }
-                    final isLast =
-                        index == state.items.length - 1 && !showFooter;
-                    return _CommentTile(
-                      comment: state.items[index],
-                      showDivider: !isLast,
-                    );
-                  },
-                );
-              },
+                    },
+                  ),
+                ),
+                if (showBackToFirst)
+                  Positioned(
+                    right: AppTokens.space3,
+                    bottom: AppTokens.space3,
+                    child: _BackToFirstButton(onPressed: _scrollToFirst),
+                  ),
+              ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BackToFirstButton extends StatelessWidget {
+  const _BackToFirstButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '回到第一条评论',
+      child: FilledButton.tonalIcon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.vertical_align_top_rounded, size: 18),
+        label: const Text('回到第一条'),
+        style: FilledButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          visualDensity: VisualDensity.compact,
+        ),
       ),
     );
   }
@@ -571,40 +691,52 @@ class _CommentsFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppTokens.space3),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (errorMessage == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppTokens.space3),
+        child: Center(
+          child: Text(
+            '继续下滑自动加载更多',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppTokens.space3),
       child: Center(
-        child: loading
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (errorMessage != null) ...[
-                    Text(
-                      '加载失败：$errorMessage',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                    const SizedBox(height: AppTokens.space1),
-                  ],
-                  TextButton.icon(
-                    onPressed: onTap,
-                    icon: Icon(
-                      errorMessage == null
-                          ? Icons.expand_more_rounded
-                          : Icons.refresh_rounded,
-                      size: 18,
-                    ),
-                    label: Text(errorMessage == null ? '加载更多评论' : '重试'),
-                  ),
-                ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '加载失败：$errorMessage',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
               ),
+            ),
+            const SizedBox(height: AppTokens.space1),
+            TextButton.icon(
+              onPressed: onTap,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('重试'),
+            ),
+          ],
+        ),
       ),
     );
   }
