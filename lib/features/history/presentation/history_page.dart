@@ -267,15 +267,24 @@ class _HistoryTile extends ConsumerWidget {
         onSelected: (value) async {
           switch (value) {
             case 'play':
-              await actions.playEntry(bvid: item.bvid, aid: item.aid);
+              await actions.playEntry(
+                bvid: item.bvid,
+                aid: item.aid,
+                cid: item.cid,
+              );
             case 'next':
               await actions.enqueueEntry(
                 bvid: item.bvid,
                 aid: item.aid,
+                cid: item.cid,
                 playNext: true,
               );
             case 'queue':
-              await actions.enqueueEntry(bvid: item.bvid, aid: item.aid);
+              await actions.enqueueEntry(
+                bvid: item.bvid,
+                aid: item.aid,
+                cid: item.cid,
+              );
             default:
               return;
           }

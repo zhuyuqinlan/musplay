@@ -11,6 +11,7 @@ import '../../../data/models/user_content.dart';
 import '../../../data/models/video_detail.dart';
 import '../../../data/models/video_detail_bundle.dart';
 import '../../cache/application/cache_controller.dart';
+import '../../../data/models/cache_task.dart' show CacheStatus;
 import '../../player/application/player_providers.dart';
 import '../../player/domain/playback_item.dart';
 import 'library_actions.dart';
@@ -38,20 +39,28 @@ class LibraryActions {
 
   final Ref _ref;
 
-  StoredTrack? _cachedTrack({String? bvid, int? aid}) => _ref
+  StoredTrack? _cachedTrack({String? bvid, int? aid, int? cid}) => _ref
       .read(cacheControllerProvider.notifier)
-      .cachedTrackFor(bvid: bvid, aid: aid);
+      .cachedTrackFor(bvid: bvid, aid: aid, cid: cid);
 
-  StoredTrack? _cachedTrackForEntry({String? bvid, int? aid, int? page}) {
+  StoredTrack? _cachedTrackForEntry({
+    String? bvid,
+    int? aid,
+    int? page,
+    int? cid,
+  }) {
     if (page != null && page != 1) return null;
-    return _cachedTrack(bvid: bvid, aid: aid);
+    return _cachedTrack(bvid: bvid, aid: aid, cid: cid);
   }
 
   /// 解析视频详情与可播放队列项（音频流在播放时由协调器按最佳音质解析）。
+  ///
+  /// [cid] 为已知的目标分 P cid（如历史记录），优先于 [page]。
   Future<PlaybackItemBundle> _resolve({
     String? bvid,
     int? aid,
     int? page,
+    int? cid,
     int? favoriteFolderId,
   }) async {
     final detail = await _ref
@@ -62,7 +71,7 @@ class LibraryActions {
         );
     final item = playbackItemFromDetail(
       detail,
-      page: page,
+      page: page ?? resolvePageForCid(detail, cid),
       favoriteFolderId: favoriteFolderId,
     );
     return PlaybackItemBundle(detail: detail, item: item);
@@ -89,28 +98,59 @@ class LibraryActions {
     String? bvid,
     int? aid,
     int? page,
+    int? cid,
     int? favoriteFolderId,
   }) async {
-    final cached = _cachedTrackForEntry(bvid: bvid, aid: aid, page: page);
-    if (cached != null) {
-      return playStoredTrack(
-        cached.copyWith(favoriteFolderId: favoriteFolderId),
-      );
-    }
     try {
       final bundle = await _resolve(
         bvid: bvid,
         aid: aid,
         page: page,
+        cid: cid,
         favoriteFolderId: favoriteFolderId,
       );
+      // 多 P 视频整组入队（文件夹），从目标分 P 开始播放。
+      final items = _detailQueueItems(
+        bundle.detail,
+        favoriteFolderId: favoriteFolderId,
+      );
+      if (items.length > 1) {
+        final startCid = bundle.item.cid;
+        var startIndex = items.indexWhere((item) => item.cid == startCid);
+        if (startIndex < 0) startIndex = 0;
+        await _ref
+            .read(playbackCoordinatorProvider)
+            .playQueue(items, startIndex: startIndex);
+        return ActionResult.success('正在播放 · ${bundle.detail.title}');
+      }
+      final cached = _cachedTrackForEntry(bvid: bvid, aid: aid, page: page);
+      if (cached != null) {
+        return await playStoredTrack(
+          cached.copyWith(favoriteFolderId: favoriteFolderId),
+        );
+      }
       return await _playItem(bundle.item, title: bundle.detail.title);
     } catch (error) {
+      // 断网等解析失败时回退本地缓存离线播放。
+      final fallbackCid = cid;
+      final localItem = _cachedTrackForEntry(
+        bvid: bvid,
+        aid: aid,
+        page: page,
+        cid: fallbackCid,
+      );
+      if (localItem != null) {
+        return playStoredTrack(
+          localItem.copyWith(favoriteFolderId: favoriteFolderId),
+        );
+      }
       return ActionResult.failure(errorMessageFor(error));
     }
   }
 
   /// 播放已加载的视频详情与最佳音质（视频详情页入口）。
+  ///
+  /// 多 P 视频会把全部分 P 一并加入播放队列（当成文件夹），从选中的分 P 开始。
   Future<ActionResult> playDetailBundle(
     VideoDetailBundle bundle, {
     int? page,
@@ -122,40 +162,94 @@ class LibraryActions {
       aid: detail.aid,
       page: page,
     );
-    if (cached != null) {
+    if (cached != null &&
+        (page == null || page == 1) &&
+        detail.pages.length <= 1) {
       return playStoredTrack(
         cached.copyWith(favoriteFolderId: favoriteFolderId),
       );
     }
-    final item = PlaybackItem.fromVideoDetail(
-      detail: detail,
-      cid: bundle.selectedCid,
-      favoriteFolderId: favoriteFolderId,
-    );
-    return _playItem(item, title: detail.title);
+    final items = _detailQueueItems(detail, favoriteFolderId: favoriteFolderId);
+    var startIndex = items.indexWhere((item) => item.cid == bundle.selectedCid);
+    if (startIndex < 0) startIndex = 0;
+    final coordinator = _ref.read(playbackCoordinatorProvider);
+    await coordinator.playQueue(items, startIndex: startIndex);
+    final error = coordinator.state.errorMessage;
+    if (coordinator.state.hasError && error != null) {
+      return ActionResult.failure(error);
+    }
+    return ActionResult.success('正在播放 · ${detail.title}');
+  }
+
+  /// 构造详情视频的完整队列项：多 P 视频展开为全部分 P。
+  List<PlaybackItem> _detailQueueItems(
+    VideoDetail detail, {
+    int? favoriteFolderId,
+  }) {
+    if (detail.pages.length > 1) {
+      return [
+        for (final pageInfo in detail.pages)
+          PlaybackItem.fromVideoDetail(
+            detail: detail,
+            cid: pageInfo.cid,
+            favoriteFolderId: favoriteFolderId,
+            pageInfo: pageInfo,
+          ),
+      ];
+    }
+    return [
+      PlaybackItem.fromVideoDetail(
+        detail: detail,
+        cid: detail.cid,
+        favoriteFolderId: favoriteFolderId,
+      ),
+    ];
   }
 
   Future<ActionResult> enqueueEntry({
     String? bvid,
     int? aid,
     int? page,
+    int? cid,
     int? favoriteFolderId,
     bool playNext = false,
   }) async {
-    final cached = _cachedTrackForEntry(bvid: bvid, aid: aid, page: page);
-    if (cached != null) {
-      return enqueueStoredTrack(
-        cached.copyWith(favoriteFolderId: favoriteFolderId),
-        playNext: playNext,
-      );
-    }
     try {
+      // 先解析详情以判断分 P 数：多 P 视频整组入队（含已缓存的分 P）。
       final bundle = await _resolve(
         bvid: bvid,
         aid: aid,
         page: page,
+        cid: cid,
         favoriteFolderId: favoriteFolderId,
       );
+      final detail = bundle.detail;
+      if (detail.pages.length > 1) {
+        final items = _detailQueueItems(
+          detail,
+          favoriteFolderId: favoriteFolderId,
+        );
+        final startCid = bundle.item.cid;
+        var startIndex = items.indexWhere((item) => item.cid == startCid);
+        if (startIndex < 0) startIndex = 0;
+        final added = await _ref
+            .read(playbackCoordinatorProvider)
+            .addQueueItems(items, playNext: playNext, startIndex: startIndex);
+        return ActionResult.success(
+          added
+              ? (playNext
+                    ? '已设为下一首播放 · ${items.length} 个分 P'
+                    : '已加入队列 · ${items.length} 个分 P')
+              : '该视频已在播放队列中',
+        );
+      }
+      final cached = _cachedTrackForEntry(bvid: bvid, aid: aid, page: page);
+      if (cached != null) {
+        return await enqueueStoredTrack(
+          cached.copyWith(favoriteFolderId: favoriteFolderId),
+          playNext: playNext,
+        );
+      }
       final added = await _ref
           .read(playbackCoordinatorProvider)
           .addToQueue(bundle.item, playNext: playNext);
@@ -168,6 +262,8 @@ class LibraryActions {
   }
 
   /// 将已加载的视频详情加入队列或设为下一首（视频详情页入口）。
+  ///
+  /// 多 P 视频会把全部分 P 一并加入队列（当成文件夹）。
   Future<ActionResult> enqueueDetailBundle(
     VideoDetailBundle bundle, {
     int? page,
@@ -180,21 +276,43 @@ class LibraryActions {
       aid: detail.aid,
       page: page,
     );
-    if (cached != null) {
+    if (cached != null &&
+        (page == null || page == 1) &&
+        detail.pages.length <= 1) {
       return enqueueStoredTrack(
         cached.copyWith(favoriteFolderId: favoriteFolderId),
         playNext: playNext,
       );
     }
     try {
-      final item = PlaybackItem.fromVideoDetail(
-        detail: detail,
-        cid: bundle.selectedCid,
+      final coordinator = _ref.read(playbackCoordinatorProvider);
+      final items = _detailQueueItems(
+        detail,
         favoriteFolderId: favoriteFolderId,
       );
-      final added = await _ref
-          .read(playbackCoordinatorProvider)
-          .addToQueue(item, playNext: playNext);
+      if (detail.pages.length > 1) {
+        // 多 P：整组按文件夹加入，保持分 P 顺序（playNext 时整组插到当前曲目后），
+        // 从选中的分 P 开始播。
+        final selected = items.indexWhere(
+          (item) => item.cid == bundle.selectedCid,
+        );
+        final added = await coordinator.addQueueItems(
+          items,
+          playNext: playNext,
+          startIndex: selected < 0 ? 0 : selected,
+        );
+        return ActionResult.success(
+          added
+              ? (playNext
+                    ? '已设为下一首播放 · ${detail.pages.length} 个分 P'
+                    : '已加入队列 · ${detail.pages.length} 个分 P')
+              : '该视频已在播放队列中',
+        );
+      }
+      final added = await coordinator.addToQueue(
+        items.single,
+        playNext: playNext,
+      );
       return ActionResult.success(
         added ? (playNext ? '已设为下一首播放' : '已加入队列') : '该视频已在播放队列中',
       );
@@ -213,15 +331,16 @@ class LibraryActions {
   PlaybackItem? _localFavoriteItem(
     FavoriteVideo video, {
     required int favoriteFolderId,
+    int? cid,
   }) {
-    final cached = _cachedTrack(bvid: video.bvid, aid: video.aid);
+    final cached = _cachedTrack(bvid: video.bvid, aid: video.aid, cid: cid);
     final localPath =
         _existingLocalAudio(cached?.localPath) ??
-        _existingLocalAudio(video.audioPath) ??
+        _existingLocalAudio(cid == null || cid <= 0 ? video.audioPath : null) ??
         _existingLocalAudio(
           _ref
               .read(favoritesCacheRepositoryProvider)
-              .audioPathFor(bvid: video.bvid, aid: video.aid),
+              .audioPathFor(bvid: video.bvid, aid: video.aid, cid: cid),
         );
     if (localPath == null) return null;
     final track = cached != null
@@ -245,42 +364,26 @@ class LibraryActions {
     return PlaybackItem.fromStoredTrack(track, coverPath: video.coverPath);
   }
 
-  /// 收藏夹条目的播放队列项：本地已缓存直接复用本地文件，否则仅用元数据占位，
-  /// 播放时由协调器按需解析详情与音频流（避免预解析整页触发大量网络请求）。
-  PlaybackItem _favoritePlaybackItem(
-    FavoriteVideo video, {
-    required int favoriteFolderId,
-  }) {
-    return _localFavoriteItem(video, favoriteFolderId: favoriteFolderId) ??
-        PlaybackItem.fromFavoriteVideo(
-          video,
-          favoriteFolderId: favoriteFolderId,
-        );
-  }
-
-  /// 播放收藏夹中的视频：若本地已有缓存音频则直接离线播放，否则解析后播放并自动缓存。
+  /// 播放收藏夹中的视频：多 P 视频整组入队（文件夹）从目标分 P 播；
+  /// 单 P 视频若有本地缓存直接离线播放，否则解析后播放并自动缓存。
   Future<ActionResult> playFavoriteVideo(
     FavoriteVideo video, {
     required int favoriteFolderId,
-  }) async {
-    final localItem = _localFavoriteItem(
-      video,
-      favoriteFolderId: favoriteFolderId,
-    );
-    if (localItem != null) {
-      return _playItem(localItem, title: video.title);
-    }
+    int? cid,
+  }) {
+    // playEntry 内部解析详情：多 P 整组展开，单 P 复用本地缓存捷径。
     return playEntry(
       bvid: video.bvid,
       aid: video.aid,
+      cid: cid,
       favoriteFolderId: favoriteFolderId,
     );
   }
 
   /// 从收藏夹当前已加载列表播放：以该列表作为队列，并从 [startIndex] 开始。
   ///
-  /// 全程同步构造队列，已缓存曲目直接读本地文件，未缓存曲目播放时再解析，
-  /// 断网时点击已缓存曲目不会被其他条目的网络请求阻塞。
+  /// 解析每个视频的详情，多 P 视频展开为全部分 P（文件夹）；已缓存分 P
+  /// 直接复用本地文件离线播放，解析失败时回退本地缓存或占位条目。
   Future<ActionResult> playFavoriteVideos(
     List<FavoriteVideo> videos, {
     required int favoriteFolderId,
@@ -290,15 +393,16 @@ class LibraryActions {
       return const ActionResult.failure('收藏夹是空的');
     }
     try {
-      final items = [
-        for (final video in videos)
-          _favoritePlaybackItem(video, favoriteFolderId: favoriteFolderId),
-      ];
-      final target = startIndex.clamp(0, videos.length - 1);
+      final expanded = await _expandFavoriteVideos(
+        videos,
+        favoriteFolderId: favoriteFolderId,
+      );
+      final items = expanded.items;
+      final target = startIndex.clamp(0, items.length - 1);
       await _ref
           .read(playbackCoordinatorProvider)
           .playQueue(items, startIndex: target);
-      final title = videos[target].title;
+      final title = videos[startIndex.clamp(0, videos.length - 1)].title;
       return ActionResult.success('正在播放 · ${title.isEmpty ? '未命名视频' : title}');
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
@@ -367,8 +471,9 @@ class LibraryActions {
 
   /// 用整个 Bilibili 收藏夹覆盖当前播放队列并开始播放。
   ///
-  /// 会依次拉取收藏夹的全部分页，解析每个视频的详情后按原顺序替换队列；
-  /// 无法解析的单个视频会被跳过，避免一个失效条目导致整个收藏夹无法播放。
+  /// 会依次拉取收藏夹的全部分页并解析每个视频的详情；多 P 视频会把全部
+  /// 分 P 展开为队列项（文件夹），无法解析的单个视频会被跳过，避免一个
+  /// 失效条目导致整个收藏夹无法播放。
   Future<ActionResult> playFavoriteFolder({
     required int mediaId,
     String? folderTitle,
@@ -381,10 +486,11 @@ class LibraryActions {
         return const ActionResult.failure('收藏夹是空的');
       }
 
-      final items = [
-        for (final video in videos)
-          _favoritePlaybackItem(video, favoriteFolderId: mediaId),
-      ];
+      final expanded = await _expandFavoriteVideos(
+        videos,
+        favoriteFolderId: mediaId,
+      );
+      final items = expanded.items;
       if (items.isEmpty) {
         return const ActionResult.failure('收藏夹中没有可播放的视频');
       }
@@ -422,6 +528,104 @@ class LibraryActions {
     }
   }
 
+  /// 把收藏夹条目解析为完整队列项；多 P 视频展开为全部分 P。
+  ///
+  /// 断网优先：本地已有缓存且曲目快照带分 P 总数（`pageCount`）且已全部
+  /// 缓存完成时，直接复用本地文件不再请求网络。其余情况解析详情判断分 P
+  /// 数——多 P 视频逐分 P 构造队列项（已缓存的分 P 播放时自动走本地
+  /// 文件）；单 P 视频沿用本地缓存捷径或解析出的条目；解析失败时回退
+  /// 本地缓存 / 占位条目（播放时再解析）。
+  Future<({List<PlaybackItem> items, int expandedCount})> _expandFavoriteVideos(
+    List<FavoriteVideo> videos, {
+    required int favoriteFolderId,
+  }) async {
+    final repository = _ref.read(videoRepositoryProvider);
+    final items = <PlaybackItem>[];
+    var expandedCount = 0;
+    for (final video in videos) {
+      // 断网 / 离线优先：全部分 P 都已缓存时直接用本地文件。
+      final fullyCached = _fullyCachedLocalItem(
+        video,
+        favoriteFolderId: favoriteFolderId,
+      );
+      if (fullyCached != null) {
+        items.add(fullyCached);
+        continue;
+      }
+      VideoDetail? detail;
+      try {
+        detail = await repository.getVideoDetail(
+          bvid: video.bvid.isNotEmpty ? video.bvid : null,
+          aid: video.aid > 0 ? video.aid : null,
+        );
+      } catch (_) {
+        detail = null;
+      }
+      final pages = (detail != null && detail.pages.length > 1)
+          ? detail.pages.toList()
+          : null;
+      if (detail == null || pages == null) {
+        // 单 P 或解析失败：本地缓存优先，否则占位条目。
+        items.add(
+          _localFavoriteItem(video, favoriteFolderId: favoriteFolderId) ??
+              PlaybackItem.fromFavoriteVideo(
+                video,
+                favoriteFolderId: favoriteFolderId,
+              ),
+        );
+        continue;
+      }
+      expandedCount += pages.length - 1;
+      for (final pageInfo in pages) {
+        items.add(
+          PlaybackItem.fromVideoDetail(
+            detail: detail,
+            cid: pageInfo.cid,
+            favoriteFolderId: favoriteFolderId,
+            pageInfo: pageInfo,
+          ),
+        );
+      }
+    }
+    return (items: items, expandedCount: expandedCount);
+  }
+
+  /// 本地缓存且已知分 P 总数、并全部缓存完成时的离线播放项。
+  ///
+  /// 旧版本缓存没有分 P 总数信息，返回 null 走详情解析确认。
+  PlaybackItem? _fullyCachedLocalItem(
+    FavoriteVideo video, {
+    required int favoriteFolderId,
+  }) {
+    final cached = _cachedTrack(bvid: video.bvid, aid: video.aid);
+    if (cached == null) return null;
+    final pageCount = cached.pageCount;
+    if (pageCount == null || pageCount <= 1) {
+      // pageCount == 1 的单 P 视频缓存是完整的；旧缓存（null）需确认。
+      return pageCount == 1
+          ? PlaybackItem.fromStoredTrack(
+              cached.copyWith(favoriteFolderId: favoriteFolderId),
+              coverPath: video.coverPath,
+            )
+          : null;
+    }
+    final completedCount = _ref
+        .read(cacheControllerProvider)
+        .where(
+          (task) =>
+              task.status == CacheStatus.completed &&
+              ((video.bvid.isNotEmpty && task.track.bvid == video.bvid) ||
+                  (video.aid > 0 && task.track.aid == video.aid)),
+        )
+        .length;
+    return completedCount >= pageCount
+        ? PlaybackItem.fromStoredTrack(
+            cached.copyWith(favoriteFolderId: favoriteFolderId),
+            coverPath: video.coverPath,
+          )
+        : null;
+  }
+
   Future<List<FavoriteVideo>> _favoriteVideosForFolder(int mediaId) async {
     final repository = _ref.read(userContentRepositoryProvider);
     final videos = <FavoriteVideo>[];
@@ -449,14 +653,22 @@ class LibraryActions {
   }
 
   /// 把视频条目解析为最近播放 / 本地快照（不播放）。
-  Future<StoredTrack> resolveTrack({String? bvid, int? aid, int? page}) async {
+  Future<StoredTrack> resolveTrack({
+    String? bvid,
+    int? aid,
+    int? page,
+    int? cid,
+  }) async {
     final detail = await _ref
         .read(videoRepositoryProvider)
         .getVideoDetail(
           bvid: bvid != null && bvid.isNotEmpty ? bvid : null,
           aid: aid != null && aid > 0 ? aid : null,
         );
-    return playbackItemFromDetail(detail, page: page).toStoredTrack();
+    return playbackItemFromDetail(
+      detail,
+      page: page ?? resolvePageForCid(detail, cid),
+    ).toStoredTrack();
   }
 
   Future<ActionResult> addEntryToFavorites({
@@ -479,6 +691,8 @@ class LibraryActions {
   }
 
   /// 缓存指定视频的默认最佳音质，完成后可在收藏夹断网播放。
+  ///
+  /// 多 P 视频会把全部分 P 依次加入缓存队列；已缓存完成的分 P 自动跳过。
   Future<ActionResult> cacheEntry({
     String? bvid,
     int? aid,
@@ -488,32 +702,56 @@ class LibraryActions {
       return const ActionResult.failure('仅支持缓存收藏夹中的视频');
     }
     try {
-      final cached = _cachedTrack(bvid: bvid, aid: aid);
-      if (cached != null) {
-        return const ActionResult.success('该曲目已缓存，可离线播放');
-      }
-      final bundle = await _resolve(
-        bvid: bvid,
-        aid: aid,
-        favoriteFolderId: favoriteFolderId,
-      );
-      final detail = bundle.detail;
-      final playUrl = await _ref
-          .read(audioStreamRepositoryProvider)
-          .resolve(
-            bvid: detail.bvid,
-            aid: detail.aid,
-            cid: resolveCidForPage(detail, null),
+      final detail = await _ref
+          .read(videoRepositoryProvider)
+          .getVideoDetail(
+            bvid: bvid != null && bvid.isNotEmpty ? bvid : null,
+            aid: aid != null && aid > 0 ? aid : null,
           );
-      final stream = playUrl.bestAudio;
-      if (stream == null) {
-        return const ActionResult.failure('没有可缓存的音频流');
+      final cache = _ref.read(cacheControllerProvider.notifier);
+      final pages = detail.pages.length > 1
+          ? detail.pages.toList()
+          : <VideoPage>[
+              VideoPage(
+                cid: detail.cid,
+                page: 1,
+                part: detail.title,
+                durationSeconds: detail.durationSeconds,
+              ),
+            ];
+      var enqueued = 0;
+      String? qualityLabel;
+      for (final pageInfo in pages) {
+        // 已完成的分 P 跳过。
+        if (_cachedTrack(
+              bvid: detail.bvid,
+              aid: detail.aid,
+              cid: pageInfo.cid,
+            ) !=
+            null) {
+          continue;
+        }
+        final playUrl = await _ref
+            .read(audioStreamRepositoryProvider)
+            .resolve(bvid: detail.bvid, aid: detail.aid, cid: pageInfo.cid);
+        final stream = playUrl.bestAudio;
+        if (stream == null) continue;
+        qualityLabel ??= stream.qualityLabel;
+        final item = PlaybackItem.fromVideoDetail(
+          detail: detail,
+          cid: pageInfo.cid,
+          favoriteFolderId: favoriteFolderId,
+          pageInfo: detail.pages.length > 1 ? pageInfo : null,
+        );
+        if (await cache.enqueue(item, stream)) enqueued++;
       }
-      final added = await _ref
-          .read(cacheControllerProvider.notifier)
-          .enqueue(bundle.item, stream);
+      if (enqueued == 0) {
+        return const ActionResult.success('所有分 P 均已缓存，可离线播放');
+      }
       return ActionResult.success(
-        added ? '已开始缓存 · ${stream.qualityLabel}' : '该曲目已在缓存队列中',
+        detail.pages.length > 1
+            ? '已开始缓存 $enqueued 个分 P · ${qualityLabel ?? '最佳音质'}'
+            : '已开始缓存 · ${qualityLabel ?? '最佳音质'}',
       );
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));

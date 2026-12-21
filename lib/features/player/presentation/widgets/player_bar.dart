@@ -468,6 +468,6 @@ String formatClock(Duration duration) {
   final seconds = total % 60;
   String two(int value) => value.toString().padLeft(2, '0');
   return hours > 0
-      ? '$hours:${two(minutes)}:$two(seconds)'
+      ? '$hours:${two(minutes)}:${two(seconds)}'
       : '$minutes:${two(seconds)}';
 }

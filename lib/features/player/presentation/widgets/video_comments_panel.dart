@@ -9,10 +9,18 @@ import '../../application/video_comments_controller.dart';
 import 'comment_message_text.dart';
 
 /// 懒加载评论区：滚动到视口附近后才开始请求评论，避免详情页首屏等待评论加载。
+///
+/// [embedded] 为 true 时不带卡片容器与内部滚动，评论直接铺在页面自身的
+/// 滚动视图里（如视频详情页）；默认 false 时保持独立的卡片式面板。
 class DeferredVideoCommentsPanel extends StatefulWidget {
-  const DeferredVideoCommentsPanel({super.key, required this.aid});
+  const DeferredVideoCommentsPanel({
+    super.key,
+    required this.aid,
+    this.embedded = false,
+  });
 
   final int aid;
+  final bool embedded;
 
   @override
   State<DeferredVideoCommentsPanel> createState() =>
@@ -79,23 +87,28 @@ class _DeferredVideoCommentsPanelState
   @override
   Widget build(BuildContext context) {
     if (widget.aid <= 0 || _activated) {
-      return VideoCommentsPanel(aid: widget.aid);
+      return VideoCommentsPanel(aid: widget.aid, embedded: widget.embedded);
     }
-    return const _CommentsSurface(
-      child: _CommentsPlaceholder(
-        icon: Icons.forum_outlined,
-        title: '评论',
-        message: '向下滚动加载评论。',
-      ),
+    return _CommentsPlaceholder(
+      icon: Icons.forum_outlined,
+      title: '评论',
+      message: '向下滚动加载评论。',
     );
   }
 }
 
 /// 视频详情页 / 音频播放页的 B 站评论区（只读浏览，不提供点赞 / 回复 / 输入）。
 class VideoCommentsPanel extends ConsumerStatefulWidget {
-  const VideoCommentsPanel({super.key, required this.aid});
+  const VideoCommentsPanel({
+    super.key,
+    required this.aid,
+    this.embedded = false,
+  });
 
   final int aid;
+
+  /// 嵌入模式：不带卡片容器与内部滚动，评论直接铺在页面滚动视图里。
+  final bool embedded;
 
   @override
   ConsumerState<VideoCommentsPanel> createState() => _VideoCommentsPanelState();
@@ -109,15 +122,43 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
+    if (!widget.embedded) {
+      _scrollController.addListener(_onScroll);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _attachParentScroll();
+  }
+
+  void _attachParentScroll() {
+    if (!widget.embedded) return;
+    final position = Scrollable.maybeOf(context)?.position;
+    if (!identical(position, _parentPosition)) {
+      _parentPosition?.removeListener(_onScroll);
+      _parentPosition = position;
+      _parentPosition?.addListener(_onScroll);
+    }
   }
 
   @override
   void didUpdateWidget(covariant VideoCommentsPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.embedded != widget.embedded) {
+      if (widget.embedded) {
+        _scrollController.removeListener(_onScroll);
+        _attachParentScroll();
+      } else {
+        _parentPosition?.removeListener(_onScroll);
+        _parentPosition = null;
+        _scrollController.addListener(_onScroll);
+      }
+    }
     if (oldWidget.aid != widget.aid) {
       _showBackToFirst = false;
-      if (_scrollController.hasClients) {
+      if (!widget.embedded && _scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
       _scheduleLoadCheck();
@@ -126,15 +167,22 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
 
   @override
   void dispose() {
+    _parentPosition?.removeListener(_onScroll);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
   }
 
+  /// 嵌入模式监听页面外层滚动视图；非嵌入模式监听内部滚动控制器。
+  ScrollPosition? _parentPosition;
+
   void _onScroll() {
     _maybeLoadMore();
-    if (!_scrollController.hasClients) return;
-    final shouldShow = _scrollController.offset > 120;
+    final position = widget.embedded
+        ? _parentPosition
+        : (_scrollController.hasClients ? _scrollController.position : null);
+    if (position == null || !position.hasContentDimensions) return;
+    final shouldShow = position.pixels > 120;
     if (shouldShow != _showBackToFirst && mounted) {
       setState(() => _showBackToFirst = shouldShow);
     }
@@ -142,8 +190,10 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
 
   /// 滚动接近底部时自动加载下一页。
   void _maybeLoadMore() {
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
+    final position = widget.embedded
+        ? _parentPosition
+        : (_scrollController.hasClients ? _scrollController.position : null);
+    if (position == null || !position.hasContentDimensions) return;
     if (position.maxScrollExtent - position.pixels > 240) return;
     final state = ref.read(videoCommentsProvider(widget.aid)).value;
     if (state == null ||
@@ -164,7 +214,20 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     });
   }
 
+  final GlobalKey _headerKey = GlobalKey();
+
   Future<void> _scrollToFirst() async {
+    if (widget.embedded) {
+      final context = _headerKey.currentContext;
+      if (context != null) {
+        await Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
     if (!_scrollController.hasClients) return;
     await _scrollController.animateTo(
       0,
@@ -179,12 +242,10 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     final colorScheme = theme.colorScheme;
 
     if (widget.aid <= 0) {
-      return const _CommentsSurface(
-        child: _CommentsPlaceholder(
-          icon: Icons.comment_outlined,
-          title: '本地音频暂无 B 站评论',
-          message: '播放 Bilibili 视频音频时可在这里浏览评论。',
-        ),
+      return _CommentsPlaceholder(
+        icon: Icons.comment_outlined,
+        title: '本地音频暂无 B 站评论',
+        message: '播放 Bilibili 视频音频时可在这里浏览评论。',
       );
     }
 
@@ -192,57 +253,135 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     final async = ref.watch(videoCommentsProvider(aid));
     if (async.hasValue) _scheduleLoadCheck();
     final total = async.value?.total;
+    final position = widget.embedded
+        ? _parentPosition
+        : (_scrollController.hasClients ? _scrollController.position : null);
     final showBackToFirst =
         _showBackToFirst &&
-        _scrollController.hasClients &&
-        _scrollController.offset > 120;
+        position != null &&
+        position.hasContentDimensions &&
+        position.pixels > 120;
+
+    final header = Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppTokens.space4,
+        widget.embedded ? 0 : AppTokens.space4,
+        AppTokens.space4,
+        AppTokens.space3,
+      ),
+      child: Row(
+        children: [
+          Text(
+            '评论',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: AppTokens.space2),
+          if (total != null)
+            Text(
+              '共 $total 条',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.space2,
+              vertical: 3,
+            ),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+            ),
+            child: Text(
+              '仅浏览',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (widget.embedded) {
+      // 嵌入模式：评论直接铺在页面滚动视图里，随页面滚动加载更多；
+      // 「回到第一条」悬浮在评论块右下角。
+      final state = async.value;
+      Widget body;
+      if (async.isLoading && (state == null || state.items.isEmpty)) {
+        body = const _CommentsPlaceholder(
+          loading: true,
+          icon: Icons.forum_outlined,
+          title: '正在加载评论…',
+          message: '正在获取 Bilibili 评论，请稍候。',
+        );
+      } else if (async.hasError) {
+        final error = async.error!;
+        body = _CommentsPlaceholder(
+          icon: Icons.error_outline_rounded,
+          title: '无法加载评论',
+          message: errorMessageFor(error),
+          actionLabel: '重试',
+          onAction: () => ref.invalidate(videoCommentsProvider(aid)),
+        );
+      } else if (state != null && state.items.isEmpty) {
+        body = const _CommentsPlaceholder(
+          icon: Icons.comment_outlined,
+          title: '还没有评论',
+          message: '该视频暂时没有可浏览的 B 站评论。',
+        );
+      } else if (state != null) {
+        body = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < state.items.length; i++)
+              _CommentTile(
+                comment: state.items[i],
+                showDivider: i < state.items.length - 1,
+              ),
+            if (state.hasMore ||
+                state.loadingMore ||
+                state.loadMoreError != null)
+              _CommentsFooter(
+                loading: state.loadingMore,
+                errorMessage: state.loadMoreError,
+                onTap: () =>
+                    ref.read(videoCommentsProvider(aid).notifier).loadMore(),
+              ),
+          ],
+        );
+      } else {
+        body = const SizedBox.shrink();
+      }
+      return Stack(
+        key: _headerKey,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              const SizedBox(height: AppTokens.space2),
+              body,
+            ],
+          ),
+          if (showBackToFirst)
+            Positioned(
+              right: AppTokens.space3,
+              bottom: AppTokens.space2,
+              child: _BackToFirstButton(onPressed: _scrollToFirst),
+            ),
+        ],
+      );
+    }
+
     return _CommentsSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppTokens.space4,
-              AppTokens.space4,
-              AppTokens.space4,
-              AppTokens.space3,
-            ),
-            child: Row(
-              children: [
-                Text(
-                  '评论',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: AppTokens.space2),
-                if (total != null)
-                  Text(
-                    '共 $total 条',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTokens.space2,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(AppTokens.radiusFull),
-                  ),
-                  child: Text(
-                    '仅浏览',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          header,
           Divider(
             height: 1,
             color: colorScheme.outlineVariant.withValues(alpha: 0.5),

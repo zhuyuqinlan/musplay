@@ -14,6 +14,8 @@ class StoredTrack {
     required this.durationMs,
     this.localPath,
     this.favoriteFolderId,
+    this.pageNo,
+    this.pageCount,
   });
 
   final String id;
@@ -29,6 +31,12 @@ class StoredTrack {
   /// 曲目所属的收藏夹 ID（来自收藏夹时），用于定位该收藏夹下的缓存目录。
   final int? favoriteFolderId;
 
+  /// 多 P 视频的分 P 序号（P1 起）；单 P 或未知为 null。
+  final int? pageNo;
+
+  /// 多 P 视频的分 P 总数；单 P 或未知为 null。缓存聚合进度展示用。
+  final int? pageCount;
+
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
   Duration get duration => Duration(milliseconds: durationMs);
@@ -39,6 +47,8 @@ class StoredTrack {
     String? coverUrl,
     String? localPath,
     int? favoriteFolderId,
+    Object? pageNo = _unset,
+    Object? pageCount = _unset,
   }) {
     return StoredTrack(
       id: id,
@@ -51,8 +61,14 @@ class StoredTrack {
       durationMs: durationMs,
       localPath: localPath ?? this.localPath,
       favoriteFolderId: favoriteFolderId ?? this.favoriteFolderId,
+      pageNo: identical(pageNo, _unset) ? this.pageNo : pageNo as int?,
+      pageCount: identical(pageCount, _unset)
+          ? this.pageCount
+          : pageCount as int?,
     );
   }
+
+  static const Object _unset = Object();
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -65,6 +81,8 @@ class StoredTrack {
     'durationMs': durationMs,
     'localPath': localPath,
     'favoriteFolderId': favoriteFolderId,
+    'pageNo': pageNo,
+    'pageCount': pageCount,
   };
 
   static StoredTrack? fromJson(dynamic json) {
@@ -86,6 +104,8 @@ class StoredTrack {
       favoriteFolderId: json['favoriteFolderId'] is int
           ? json['favoriteFolderId'] as int
           : null,
+      pageNo: json['pageNo'] is int ? json['pageNo'] as int : null,
+      pageCount: json['pageCount'] is int ? json['pageCount'] as int : null,
     );
   }
 }

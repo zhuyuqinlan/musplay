@@ -85,11 +85,20 @@ class CacheController extends Notifier<List<CacheTask>> {
   }
 
   /// 查找该视频已缓存完成的本地曲目。
-  StoredTrack? cachedTrackFor({String? bvid, int? aid}) {
+  ///
+  /// 提供 [cid] 时只返回同一分 P 的缓存，避免多 P 视频的其他分 P 被第一个 P
+  /// 的本地音频误用。
+  StoredTrack? cachedTrackFor({String? bvid, int? aid, int? cid}) {
     for (final task in state) {
       if (task.status != CacheStatus.completed) continue;
       final path = task.localPath;
       if (path == null || path.isEmpty || !File(path).existsSync()) continue;
+      if (cid != null &&
+          cid > 0 &&
+          task.track.cid > 0 &&
+          task.track.cid != cid) {
+        continue;
+      }
       final matchesBvid =
           bvid != null && bvid.isNotEmpty && task.track.bvid == bvid;
       final matchesAid = aid != null && aid > 0 && task.track.aid == aid;
@@ -100,17 +109,60 @@ class CacheController extends Notifier<List<CacheTask>> {
     return null;
   }
 
+  /// 汇总该视频全部分 P 的缓存任务状态（列表缓存按钮的聚合展示用）。
+  ///
+  /// 返回已完成 / 总计的任务数；[totalPages] 为已知分 P 总数时按它补齐
+  /// 尚未入队的分 P，使聚合进度能反映"全部缓存"的目标。
+  ({int completed, int total, CacheTask? active, bool allCompleted})
+  cacheSummaryFor(String? bvid, int aid, {int? totalPages}) {
+    final tasks = [
+      for (final task in state)
+        if (_matchesTrack(task.track, bvid, aid) ||
+            (bvid != null && task.track.bvid == bvid) ||
+            (aid > 0 && task.track.aid == aid))
+          task,
+    ];
+    var completed = 0;
+    CacheTask? active;
+    final seenCids = <int>{};
+    for (final task in tasks) {
+      seenCids.add(task.track.cid);
+      switch (task.status) {
+        case CacheStatus.completed:
+          completed++;
+        case CacheStatus.queued || CacheStatus.caching:
+          active ??= task;
+        case CacheStatus.paused || CacheStatus.failed:
+          active ??= task;
+      }
+    }
+    final total = totalPages != null && totalPages > tasks.length
+        ? totalPages
+        : tasks.length;
+    return (
+      completed: completed,
+      total: total,
+      active: active,
+      allCompleted: completed >= total && total > 0,
+    );
+  }
+
   /// 播放入口自动缓存：仅收藏夹来源曲目开始播放时下载音频到所属收藏夹目录，
   /// 搜索 / 历史 / 空间等非收藏夹曲目不缓存到本地。
   Future<void> autoCachePlayed(PlaybackItem item) async {
     if (item.isLocal || item.favoriteFolderId == null) return;
     final favorites = ref.read(favoritesCacheRepositoryProvider);
-    if (cachedTrackFor(bvid: item.bvid, aid: item.aid) != null ||
-        favorites.audioPathFor(bvid: item.bvid, aid: item.aid) != null) {
+    if (cachedTrackFor(bvid: item.bvid, aid: item.aid, cid: item.cid) != null ||
+        favorites.audioPathFor(bvid: item.bvid, aid: item.aid, cid: item.cid) !=
+            null) {
       return;
     }
     for (final task in state) {
       if (task.status == CacheStatus.failed) continue;
+      // 多 P 视频按分 P 去重：其他分 P 未缓存时仍然入队。
+      if (item.cid > 0 && task.track.cid > 0 && task.track.cid != item.cid) {
+        continue;
+      }
       if (_matchesTrack(task.track, item.bvid, item.aid)) return;
     }
     var targetItem = item;
@@ -126,6 +178,27 @@ class CacheController extends Notifier<List<CacheTask>> {
         targetItem = item.withResolvedCid(detail.cid);
       } catch (_) {
         return;
+      }
+    }
+    // 未带分 P 总数的曲目（单 P 或旧入口）解析详情补齐 pageCount。
+    if (targetItem.pageCount == null) {
+      try {
+        final detail = await ref
+            .read(videoRepositoryProvider)
+            .getVideoDetail(
+              bvid: targetItem.bvid.isEmpty ? null : targetItem.bvid,
+              aid: targetItem.aid > 0 ? targetItem.aid : null,
+            );
+        final pages = detail.pages;
+        targetItem = targetItem.withResolvedCid(
+          targetItem.cid,
+          pageInfo: pages.length > 1
+              ? pages.where((p) => p.cid == targetItem.cid).firstOrNull
+              : null,
+          pageCount: pages.length > 1 ? pages.length : 1,
+        );
+      } catch (_) {
+        // 详情不可用时按原样入队。
       }
     }
     try {

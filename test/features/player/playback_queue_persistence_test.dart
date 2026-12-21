@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musplay/features/player/application/playback_coordinator.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
-import 'package:musplay/features/player/domain/playback_position_store.dart';
 import 'package:musplay/features/player/domain/playback_queue_store.dart';
 import 'package:musplay/features/player/domain/player_state.dart';
 import 'package:musplay/features/player/infrastructure/shared_preferences_queue_store.dart';
@@ -23,23 +22,6 @@ PlaybackItem _item(String id) {
     duration: const Duration(seconds: 200),
     favoriteFolderId: 42,
   );
-}
-
-class _MemoryPositionStore implements PlaybackPositionStore {
-  final Map<String, Duration> values = {};
-
-  @override
-  Future<Duration?> load(String itemId) async => values[itemId];
-
-  @override
-  Future<void> save(String itemId, Duration position) async {
-    values[itemId] = position;
-  }
-
-  @override
-  Future<void> clear(String itemId) async {
-    values.remove(itemId);
-  }
 }
 
 Future<void> _flush() async {
@@ -84,12 +66,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     final queueStore = SharedPreferencesPlaybackQueueStore(preferences);
-    final positionStore = _MemoryPositionStore();
     final firstEngine = FakeAudioEngine();
     final first = PlaybackCoordinator(
       engine: firstEngine,
       queueStore: queueStore,
-      positionStore: positionStore,
       resolveStream: (item, {forceRefresh = false}) async => testAudioStream(),
       retryDelay: Duration.zero,
     );
@@ -100,14 +80,12 @@ void main() {
     await _flush();
     first.setRepeatMode(PlaybackRepeatMode.all);
     first.setShuffle(true);
-    positionStore.values['3'] = const Duration(seconds: 55);
     await first.dispose();
 
     final secondEngine = FakeAudioEngine();
     final second = PlaybackCoordinator(
       engine: secondEngine,
       queueStore: queueStore,
-      positionStore: positionStore,
       resolveStream: (item, {forceRefresh = false}) async => testAudioStream(),
       retryDelay: Duration.zero,
     );
@@ -125,7 +103,8 @@ void main() {
     await second.play();
     await _flush();
     expect(secondEngine.loadedUrls, hasLength(1));
-    expect(secondEngine.seeks.last, const Duration(seconds: 55));
+    // 不恢复断点：从头播放。
+    expect(secondEngine.seeks.where((s) => s > Duration.zero), isEmpty);
     expect(second.state.status, PlayerStatus.playing);
 
     await second.clearQueue();

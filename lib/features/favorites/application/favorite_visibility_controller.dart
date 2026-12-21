@@ -27,6 +27,13 @@ class FavoriteVisibilityController extends Notifier<Set<int>> {
   void toggleFolder(int mediaId) {
     unawaited(setFolderVisible(mediaId, state.contains(mediaId)));
   }
+
+  /// 全部展示 / 全部隐藏（[ids] 为当前可见的收藏夹全集）。
+  Future<void> setAllVisible(Iterable<int> ids, {required bool visible}) async {
+    final next = visible ? <int>{} : {...ids};
+    state = Set.unmodifiable(next);
+    await ref.read(settingsStoreProvider).writeHiddenFavoriteFolderIds(next);
+  }
 }
 
 final favoriteVisibilityProvider =

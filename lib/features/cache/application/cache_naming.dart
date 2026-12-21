@@ -37,6 +37,8 @@ String cacheFileName(StoredTrack track, AudioStream stream) {
 }
 
 /// 自动缓存音频文件名：`audio_<曲目ID>_<音质 ID>.<ext>`。
+///
+/// 多 P 视频的曲目 ID 含 cid（`bvid:cid`），各分 P 的缓存文件天然独立。
 String autoCacheAudioFileName(StoredTrack track, AudioStream stream) {
   final base = sanitizeFileName('${track.id}_${stream.id}');
   return 'audio_$base${cacheFileExtension(stream)}';

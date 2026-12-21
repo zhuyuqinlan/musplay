@@ -76,6 +76,8 @@ class SharedPreferencesPlaybackQueueStore implements PlaybackQueueStore {
     'durationMs': item.duration.inMilliseconds,
     'localPath': item.localPath,
     'favoriteFolderId': item.favoriteFolderId,
+    'pageNo': item.pageNo,
+    'pageTitle': item.pageTitle,
   };
 
   PlaybackItem? _decodeItem(dynamic json) {
@@ -101,6 +103,10 @@ class SharedPreferencesPlaybackQueueStore implements PlaybackQueueStore {
           : null,
       favoriteFolderId: json['favoriteFolderId'] is int
           ? json['favoriteFolderId'] as int
+          : null,
+      pageNo: json['pageNo'] is int ? json['pageNo'] as int : null,
+      pageTitle: json['pageTitle'] is String
+          ? json['pageTitle'] as String
           : null,
     );
   }

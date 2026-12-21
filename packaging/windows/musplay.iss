@@ -2,7 +2,7 @@
   #define Arch "amd64"
 #endif
 #ifndef Version
-  #define Version "1.0.4"
+  #define Version "1.1.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\build\windows\x64\runner\Release"
@@ -38,6 +38,8 @@ WizardStyle=modern
 ArchitecturesAllowed={#ArchAllowed}
 ArchitecturesInstallIn64BitMode={#ArchInstall}
 PrivilegesRequired=lowest
+CloseApplications=yes
+RestartApplications=no
 SetupIconFile=..\..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 VersionInfoVersion={#Version}.0
@@ -50,6 +52,11 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+; 卸载时先结束正在运行的 Musplay，释放 RegisterHotKey 注册的全局快捷键，
+; 避免卸载后残留的进程继续占用系统快捷键。
+[UninstallRun]
+Filename: "{cmd}"; Parameters: "/C taskkill /IM ""{#AppExe}"" /F /T"; Flags: runhidden; RunOnceId: "KillMusplay"
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

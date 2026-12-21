@@ -184,11 +184,41 @@ class SettingsPage extends ConsumerWidget {
                     alignment: Alignment.centerRight,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: TextButton.icon(
-                        onPressed: () =>
-                            ref.invalidate(favoriteFoldersProvider),
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('刷新收藏夹'),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          foldersAsync.maybeWhen(
+                            data: (folders) => folders.isEmpty
+                                ? const SizedBox.shrink()
+                                : TextButton.icon(
+                                    onPressed: () => ref
+                                        .read(
+                                          favoriteVisibilityProvider.notifier,
+                                        )
+                                        .setAllVisible([
+                                          for (final f in folders) f.mediaId,
+                                        ], visible: hiddenFolders.isNotEmpty),
+                                    icon: Icon(
+                                      hiddenFolders.isNotEmpty
+                                          ? Icons.visibility_rounded
+                                          : Icons.visibility_off_rounded,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      hiddenFolders.isNotEmpty
+                                          ? '全部展示'
+                                          : '全部隐藏',
+                                    ),
+                                  ),
+                            orElse: () => const SizedBox.shrink(),
+                          ),
+                          TextButton.icon(
+                            onPressed: () =>
+                                ref.invalidate(favoriteFoldersProvider),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('刷新收藏夹'),
+                          ),
+                        ],
                       ),
                     ),
                   ),

@@ -11,7 +11,6 @@ import '../../playlist/application/local_library_controller.dart';
 import '../domain/playback_item.dart';
 import '../domain/player_state.dart';
 import '../infrastructure/just_audio_engine.dart';
-import '../infrastructure/shared_preferences_position_store.dart';
 import '../infrastructure/shared_preferences_queue_store.dart';
 import 'playback_coordinator.dart';
 import '../../../core/storage/preferences.dart';
@@ -64,6 +63,8 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
   final preferences = ref.watch(sharedPreferencesProvider);
   final coordinator = PlaybackCoordinator(
     engine: JustAudioEngine(),
+    // 不记录 / 恢复播放进度，每次播放从头开始。
+    queueStore: SharedPreferencesPlaybackQueueStore(preferences),
     resolveStream: (item, {forceRefresh = false}) => resolvePlaybackStream(
       repository,
       item,
@@ -71,12 +72,16 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
       localPathResolver: (target) async {
         final cached = ref
             .read(cacheControllerProvider.notifier)
-            .cachedTrackFor(bvid: target.bvid, aid: target.aid);
+            .cachedTrackFor(
+              bvid: target.bvid,
+              aid: target.aid,
+              cid: target.cid,
+            );
         final fromTask = _existingLocalAudio(cached?.localPath);
         if (fromTask != null) return fromTask;
         return ref
             .read(favoritesCacheRepositoryProvider)
-            .audioPathFor(bvid: target.bvid, aid: target.aid);
+            .audioPathFor(bvid: target.bvid, aid: target.aid, cid: target.cid);
       },
       detailResolver: (target) async {
         final detail = await ref
@@ -89,8 +94,6 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
         return target.withResolvedCid(detail.cid);
       },
     ),
-    positionStore: SharedPreferencesPlaybackPositionStore(preferences),
-    queueStore: SharedPreferencesPlaybackQueueStore(preferences),
     engineInitError: ref.watch(engineInitErrorProvider),
     onTrackStarted: (item) {
       unawaited(

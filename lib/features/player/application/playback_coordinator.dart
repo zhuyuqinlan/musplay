@@ -4,7 +4,6 @@ import 'dart:math';
 import '../../../data/models/audio_stream.dart';
 import '../domain/audio_engine.dart';
 import '../domain/playback_item.dart';
-import '../domain/playback_position_store.dart';
 import '../domain/playback_queue_store.dart';
 import '../domain/player_state.dart';
 
@@ -21,7 +20,6 @@ class PlaybackCoordinator {
   PlaybackCoordinator({
     required this.engine,
     required this.resolveStream,
-    this.positionStore,
     this.queueStore,
     this.engineInitError,
     this.onTrackStarted,
@@ -38,7 +36,6 @@ class PlaybackCoordinator {
 
   final AudioEngine engine;
   final AudioStreamResolver resolveStream;
-  final PlaybackPositionStore? positionStore;
 
   /// 播放队列持久化（启动时恢复上次关闭时的播放列表）。
   final PlaybackQueueStore? queueStore;
@@ -158,7 +155,6 @@ class PlaybackCoordinator {
   /// 用一组曲目替换队列并从 [startIndex] 开始播放。
   Future<void> playQueue(List<PlaybackItem> items, {int startIndex = 0}) async {
     if (items.isEmpty) return;
-    await _saveCurrentPosition();
     _items
       ..clear()
       ..addAll(items);
@@ -221,11 +217,48 @@ class PlaybackCoordinator {
     return true;
   }
 
+  /// 批量加入队列，保持 [items] 顺序；返回是否有新增。
+  ///
+  /// 已存在的相同 id 项会先移除再按顺序重新插入，避免逐条 playNext 时
+  /// 多 P 分 P 顺序被打乱（每条都插到当前曲目后会互相覆盖次序）。
+  /// [playNext] 为 true 时整组插到当前曲目之后，否则追加到队尾。
+  /// 队列为空时整组入队并从 [startIndex] 开始播放。
+  Future<bool> addQueueItems(
+    List<PlaybackItem> items, {
+    bool playNext = false,
+    int startIndex = 0,
+  }) async {
+    if (items.isEmpty) return false;
+    final ids = items.map((item) => item.id).toSet();
+    // 先移除组内已在队列中的项（含当前曲目，移除后按新组重放）。
+    for (var index = _items.length - 1; index >= 0; index--) {
+      if (ids.contains(_items[index].id)) {
+        await removeAt(index);
+      }
+    }
+    if (_items.isEmpty || _currentIndex < 0) {
+      _items.addAll(items);
+      _currentIndex = startIndex.clamp(0, items.length - 1);
+      _consecutiveFailures = 0;
+      _rebuildOrder();
+      await _persistQueue();
+      _emit();
+      await _loadCurrent();
+      return true;
+    }
+    final insertIndex = playNext ? _currentIndex + 1 : _items.length;
+    _items.insertAll(insertIndex, items);
+    if (insertIndex <= _currentIndex) _currentIndex += items.length;
+    _rebuildOrder();
+    await _persistQueue();
+    _emit();
+    return true;
+  }
+
   Future<void> removeAt(int index) async {
     if (index < 0 || index >= _items.length) return;
     final wasCurrent = index == _currentIndex;
     final wasPlaying = state.isPlaying;
-    if (wasCurrent) await _saveCurrentPosition();
     final removedOrderPos = _shuffle ? _order.indexOf(index) : -1;
     _items.removeAt(index);
     if (_items.isEmpty) {
@@ -280,7 +313,6 @@ class PlaybackCoordinator {
   }
 
   Future<void> clearQueue() async {
-    await _saveCurrentPosition();
     _items.clear();
     _order = [];
     _orderPosition = 0;
@@ -299,7 +331,6 @@ class PlaybackCoordinator {
 
   Future<void> playAt(int index) async {
     if (index < 0 || index >= _items.length) return;
-    await _saveCurrentPosition();
     _currentIndex = index;
     _consecutiveFailures = 0;
     if (_shuffle) {
@@ -320,7 +351,6 @@ class PlaybackCoordinator {
     if (_items.isEmpty) return;
     final nextIndex = _nextIndex(auto: false);
     if (nextIndex < 0) return;
-    await _saveCurrentPosition();
     _currentIndex = nextIndex;
     _orderPosition = _order.indexOf(nextIndex);
     _consecutiveFailures = 0;
@@ -335,7 +365,6 @@ class PlaybackCoordinator {
       await seek(Duration.zero);
       return;
     }
-    await _saveCurrentPosition();
     _currentIndex = previousIndex;
     _orderPosition = _order.indexOf(previousIndex);
     _consecutiveFailures = 0;
@@ -357,15 +386,12 @@ class PlaybackCoordinator {
     if (item == null) return;
     if (_status == PlayerStatus.error || _status == PlayerStatus.idle) {
       _consecutiveFailures = 0;
-      await _loadCurrent(
-        startPosition: _status == PlayerStatus.idle ? null : _position,
-      );
+      await _loadCurrent();
       return;
     }
     if (_status == PlayerStatus.completed) {
       _position = Duration.zero;
       _consecutiveFailures = 0;
-      await positionStore?.clear(item.id);
       _emit();
       // 重新加载曲目以重置引擎状态，避免部分后端在完成后保持 completed
       // 导致无法重新开始播放。
@@ -380,7 +406,6 @@ class PlaybackCoordinator {
   }
 
   Future<void> pause() async {
-    await _saveCurrentPosition();
     try {
       await engine.pause();
     } catch (_) {
@@ -389,7 +414,6 @@ class PlaybackCoordinator {
   }
 
   Future<void> stop() async {
-    await _saveCurrentPosition();
     _loadGeneration++;
     _loading = false;
     await _stopEngineOnly();
@@ -453,11 +477,11 @@ class PlaybackCoordinator {
     _emit();
   }
 
-  /// 重试当前曲目（保留当前进度）。
+  /// 重试当前曲目（从头播放）。
   Future<void> retry() async {
     if (currentItem == null) return;
     _consecutiveFailures = 0;
-    await _loadCurrent(startPosition: _position);
+    await _loadCurrent();
   }
 
   // ---------------------------------------------------------------------------
@@ -468,6 +492,8 @@ class PlaybackCoordinator {
     Duration? startPosition,
     bool autoPlay = true,
   }) async {
+    // 不读取持久化的上次进度；[startPosition] 仅用于本次会话内的
+    // 运行时错误恢复（保持现场续播），常规播放 / 重试都从头开始。
     final item = currentItem;
     if (item == null) return;
     onTrackStarted?.call(item);
@@ -486,28 +512,9 @@ class PlaybackCoordinator {
       return;
     }
 
-    var resumePosition = startPosition;
-    final store = positionStore;
-    if (resumePosition == null && store != null) {
-      try {
-        final saved = await store.load(item.id);
-        if (generation != _loadGeneration) return;
-        if (saved != null &&
-            saved > const Duration(seconds: 5) &&
-            (item.duration <= Duration.zero ||
-                saved < item.duration - const Duration(seconds: 5))) {
-          resumePosition = saved;
-          _position = saved;
-          _emit();
-        }
-      } catch (_) {
-        // 读取进度失败时从头播放
-      }
-    }
-
     final result = await _loadWithRetries(
       item,
-      startPosition: resumePosition,
+      startPosition: startPosition,
       generation: generation,
       autoPlay: autoPlay,
       maxAttempts: maxLoadAttempts,
@@ -681,9 +688,6 @@ class PlaybackCoordinator {
     _handlingCompletion = true;
     try {
       final item = currentItem;
-      if (item != null) {
-        await positionStore?.clear(item.id);
-      }
       if (_repeatMode == PlaybackRepeatMode.one && item != null) {
         // 重新加载当前曲目而不是仅 seek：部分后端完成后仍停留在 completed
         // 状态，直接 seek + play 无法恢复，重新加载可确保所有平台稳定循环。
@@ -839,25 +843,8 @@ class PlaybackCoordinator {
     }
   }
 
-  Future<void> _saveCurrentPosition() async {
-    final item = currentItem;
-    final store = positionStore;
-    if (item == null || store == null) return;
-    if (_position <= const Duration(seconds: 5)) return;
-    if (_duration > Duration.zero &&
-        _position >= _duration - const Duration(seconds: 3)) {
-      return;
-    }
-    try {
-      await store.save(item.id, _position);
-    } catch (_) {
-      // 忽略进度保存失败
-    }
-  }
-
   Future<void> dispose() async {
     if (_disposed) return;
-    await _saveCurrentPosition();
     await _persistQueue();
     _disposed = true;
     _loadGeneration++;

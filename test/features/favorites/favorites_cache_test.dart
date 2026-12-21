@@ -393,8 +393,12 @@ void main() {
                 .single
             as Map<String, dynamic>;
     expect(cachedItem['audio_file'], startsWith('favorites/100/audio_'));
+    final audioRefsAfterAudio = rawAfterAudio['audio_refs'] as Map;
+    expect(audioRefsAfterAudio.values, contains(cachedItem['audio_file']));
+    // 多 P 修复后音频引用按分 P（cid）记录。
+    final cachedTrack = online.container.read(cacheControllerProvider).single;
     expect(
-      (rawAfterAudio['audio_refs'] as Map)['BV1xx411c7mD'],
+      audioRefsAfterAudio['BV1xx411c7mD:cid${cachedTrack.track.cid}'],
       cachedItem['audio_file'],
     );
 
@@ -777,7 +781,7 @@ void main() {
 
     expect(find.text('缓存歌曲'), findsOneWidget);
     expect(find.text('未缓存歌曲'), findsOneWidget);
-    final beforePlay = offlineAdapter.requests.length;
+
     await tester.tap(find.text('缓存歌曲'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -789,6 +793,11 @@ void main() {
       '缓存歌曲',
       '未缓存歌曲',
     ]);
-    expect(offlineAdapter.requests.length, beforePlay);
+    // 离线时仅尝试详情解析（确认是否多 P，失败后回退本地缓存）；
+    // 不发起任何播放地址 / 音频流请求。
+    final playUrlRequests = offlineAdapter.requests
+        .where((request) => request.uri.path.contains('playurl'))
+        .length;
+    expect(playUrlRequests, 0);
   });
 }

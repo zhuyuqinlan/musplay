@@ -649,8 +649,12 @@ class _CacheButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final current = task;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tasks = ref.watch(cacheControllerProvider);
+    final summary = _cacheSummaryForVideo(tasks, video);
+    final current = task ?? summary.active;
+    final isMultiPage = summary.total > 1;
     final localAudio =
         video.audioPath != null &&
         video.audioPath!.isNotEmpty &&
@@ -673,10 +677,56 @@ class _CacheButton extends ConsumerWidget {
         icon: Icon(Icons.offline_pin_rounded, color: colorScheme.primary),
       );
     }
+    if (isMultiPage && current!.status == CacheStatus.completed) {
+      // 多 P 部分缓存完成：显示已完成 / 总分 P 数的环形进度，
+      // 点击播放已缓存的分 P 并继续缓存其余分 P。
+      final allDone = summary.completed >= summary.total;
+      if (!allDone) {
+        return Tooltip(
+          message: '已缓存 ${summary.completed}/${summary.total} 个分 P，点击继续缓存',
+          child: InkWell(
+            onTap: () => _startCache(context, ref),
+            borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        value: summary.total > 0
+                            ? summary.completed / summary.total
+                            : null,
+                        strokeWidth: 2.5,
+                        valueColor: AlwaysStoppedAnimation(colorScheme.primary),
+                      ),
+                    ),
+                    Text(
+                      '${summary.completed}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colorScheme.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
     switch (current!.status) {
       case CacheStatus.completed:
+        final tooltip = isMultiPage
+            ? '已缓存全部 ${summary.total} 个分 P · 离线播放'
+            : '已缓存 · 离线播放';
         return IconButton(
-          tooltip: '已缓存 · 离线播放',
+          tooltip: tooltip,
           onPressed: () async {
             await ref
                 .read(libraryActionsProvider)
@@ -686,8 +736,11 @@ class _CacheButton extends ConsumerWidget {
         );
       case CacheStatus.queued:
       case CacheStatus.caching:
+        final tooltip = isMultiPage
+            ? '正在缓存分 P…（已完成 ${summary.completed}/${summary.total}）'
+            : '正在缓存…';
         return Tooltip(
-          message: '正在缓存…',
+          message: tooltip,
           child: SizedBox(
             width: 48,
             height: 48,
@@ -705,7 +758,9 @@ class _CacheButton extends ConsumerWidget {
         );
       case CacheStatus.paused:
         return IconButton(
-          tooltip: '继续缓存',
+          tooltip: isMultiPage
+              ? '继续缓存（已完成 ${summary.completed}/${summary.total} 个分 P）'
+              : '继续缓存',
           onPressed: () =>
               ref.read(cacheControllerProvider.notifier).resume(current.id),
           icon: const Icon(Icons.play_arrow_rounded),
@@ -737,6 +792,44 @@ CacheTask? _cacheTaskForVideo(List<CacheTask> tasks, FavoriteVideo video) {
     fallback ??= task;
   }
   return fallback;
+}
+
+/// 该视频全部缓存任务的聚合状态：多 P 视频每个分 P 一个任务。
+///
+/// 总分 P 数取任务快照中记录的 `pageCount`（缓存入队时来自详情解析）；
+/// 旧任务未记录时以实际任务数为准。
+({int completed, int total, CacheTask? active}) _cacheSummaryForVideo(
+  List<CacheTask> tasks,
+  FavoriteVideo video,
+) {
+  bool matches(CacheTask task) {
+    final matchesBvid = video.bvid.isNotEmpty && task.track.bvid == video.bvid;
+    final matchesAid = video.aid > 0 && task.track.aid == video.aid;
+    return matchesBvid || matchesAid;
+  }
+
+  final videoTasks = [
+    for (final task in tasks)
+      if (matches(task)) task,
+  ];
+  var completed = 0;
+  CacheTask? active;
+  int? pageCount;
+  for (final task in videoTasks) {
+    final count = task.track.pageCount;
+    if (count != null && count > 0) pageCount = count;
+    switch (task.status) {
+      case CacheStatus.completed:
+        completed++;
+      case CacheStatus.queued ||
+          CacheStatus.caching ||
+          CacheStatus.paused ||
+          CacheStatus.failed:
+        active ??= task;
+    }
+  }
+  final total = pageCount ?? videoTasks.length;
+  return (completed: completed, total: total, active: active);
 }
 
 class _LoadMoreFooter extends StatelessWidget {

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_tokens.dart';
+import '../domain/playback_item.dart';
 import 'player_binding.dart';
 import 'widgets/player_bar.dart' show formatClock;
 import 'widgets/player_controls.dart';
@@ -137,6 +138,20 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       child: DeferredVideoCommentsPanel(aid: item?.aid ?? 0),
     );
 
+    // 分 P 区块：仅当当前曲目是多 P 视频的分 P，且队列中该视频有多个分 P
+    // 时显示；从收藏夹单曲入队（段内只有一个分 P）不显示。
+    final List<PlaybackItem> pages = _collectPages(state.queue, item);
+    final Widget pageBlock = _Reveal(
+      index: 2,
+      revealed: _revealed,
+      child: _PageListBlock(
+        pages: pages,
+        startIndex: pages.isEmpty ? 0 : state.queue.indexOf(pages.first),
+        currentIndex: item == null ? -1 : state.currentIndex,
+        onPlayAt: binding.playAt,
+      ),
+    );
+
     final progressBlock = _Reveal(
       index: 2,
       revealed: _revealed,
@@ -253,6 +268,10 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         cover,
         const SizedBox(height: AppTokens.space6),
         titleBlock,
+        if (pages.length > 1) ...[
+          const SizedBox(height: AppTokens.space4),
+          pageBlock,
+        ],
         const SizedBox(height: AppTokens.space6),
         progressBlock,
         const SizedBox(height: AppTokens.space6),
@@ -292,6 +311,204 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
             child: SingleChildScrollView(child: body),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 从队列中筛选当前曲目所属视频的全部分 P（连续的 groupKey 段）。
+///
+/// item 为 null 或不是多 P 分 P 时返回空列表；该视频在队列中只有一个分 P
+/// （例如从收藏夹单曲入队）时返回长度 1 的列表，调用方据此不渲染区块。
+List<PlaybackItem> _collectPages(List<PlaybackItem> queue, PlaybackItem? item) {
+  final groupKey = item?.groupKey;
+  if (item == null || groupKey == null) return const [];
+  for (var i = 0; i < queue.length;) {
+    final key = queue[i].groupKey;
+    var end = i + 1;
+    if (key != null) {
+      while (end < queue.length && queue[end].groupKey == key) {
+        end++;
+      }
+    }
+    if (key == groupKey && i <= (queue.indexOf(item))) {
+      return queue.sublist(i, end);
+    }
+    i = end;
+  }
+  // 队列中未找到（理论上不该发生）：只返回当前曲目本身。
+  return [item];
+}
+
+/// 分 P 行文案：`P2 · 标题`，标题为空则只显示 P 序号。
+String _pageRowLabel(PlaybackItem item) {
+  final pageNo = item.pageNo ?? 0;
+  final pageTitle = item.pageTitle;
+  if (pageTitle == null || pageTitle.isEmpty) return 'P$pageNo';
+  return 'P$pageNo · $pageTitle';
+}
+
+/// 播放页的分 P 区块：默认折叠，展开后竖向列出所有分 P。
+class _PageListBlock extends StatefulWidget {
+  const _PageListBlock({
+    required this.pages,
+    required this.startIndex,
+    required this.currentIndex,
+    required this.onPlayAt,
+  });
+
+  /// 该视频在队列中的全部分 P（顺序即队列顺序）。
+  final List<PlaybackItem> pages;
+
+  /// 当前播放曲目在真实队列中的索引。
+  final int currentIndex;
+
+  /// 按真实队列索引切换分 P。
+  final void Function(int index) onPlayAt;
+
+  /// 段首在真实队列中的索引。
+  final int startIndex;
+
+  @override
+  State<_PageListBlock> createState() => _PageListBlockState();
+}
+
+class _PageListBlockState extends State<_PageListBlock> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final pages = widget.pages;
+    final first = pages.first;
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.fromBorderSide(
+          BorderSide(color: colorScheme.outlineVariant),
+        ),
+        color: colorScheme.surfaceContainerLow,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 折叠头部：当前分 P 摘要 + 分 P 总数 + 下拉箭头。
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTokens.space3,
+                  vertical: AppTokens.space2,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _pageRowLabel(first),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ),
+                    const SizedBox(width: AppTokens.space2),
+                    Text(
+                      '${pages.length} 个分 P',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: AppTokens.space1),
+                    AnimatedRotation(
+                      turns: _expanded ? 0.5 : 0,
+                      duration: AppTokens.durationFast,
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // 展开态：列出所有分 P，当前播放分 P 高亮；点击切换分 P。
+          if (_expanded)
+            for (var i = 0; i < pages.length; i++)
+              _PageRow(
+                label: _pageRowLabel(pages[i]),
+                current: widget.currentIndex == widget.startIndex + i,
+                onPlay: () => widget.onPlayAt(widget.startIndex + i),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 展开后的单个分 P 行。
+class _PageRow extends StatelessWidget {
+  const _PageRow({
+    required this.label,
+    required this.current,
+    required this.onPlay,
+  });
+
+  final String label;
+  final bool current;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onPlay,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.space3,
+            vertical: AppTokens.space2,
+          ),
+          child: Row(
+            children: [
+              // 当前分 P 左侧 accent 竖条。
+              Container(
+                width: 3,
+                height: 18,
+                margin: const EdgeInsets.only(right: AppTokens.space2),
+                decoration: BoxDecoration(
+                  color: current
+                      ? colorScheme.primary
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: current ? colorScheme.primary : null,
+                  ),
+                ),
+              ),
+              if (current)
+                Icon(
+                  Icons.play_arrow_rounded,
+                  size: 18,
+                  color: colorScheme.primary,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

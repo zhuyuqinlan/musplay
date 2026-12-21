@@ -325,10 +325,7 @@ class _DetailBody extends StatelessWidget {
               ] else
                 const _EmptyStreamsCard(),
               const SizedBox(height: AppTokens.space8),
-              SizedBox(
-                height: 420,
-                child: DeferredVideoCommentsPanel(aid: detail.aid),
-              ),
+              DeferredVideoCommentsPanel(aid: detail.aid, embedded: true),
             ],
           ),
         ),

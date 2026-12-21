@@ -23,6 +23,8 @@ class VideoDetailQuery {
 }
 
 /// 视频详情与可用音频流。
+///
+/// 加载超过 15 秒视为失败并给出可重试的错误，避免页面永远停留在加载态。
 final videoDetailProvider = FutureProvider.autoDispose
     .family<VideoDetailBundle, VideoDetailQuery>((ref, query) async {
       final reference = parseVideoRouteId(query.routeId);
@@ -31,5 +33,11 @@ final videoDetailProvider = FutureProvider.autoDispose
       }
       return ref
           .watch(videoRepositoryProvider)
-          .getVideoDetailBundle(reference, page: query.page);
+          .getVideoDetailBundle(reference, page: query.page)
+          .timeout(
+            const Duration(seconds: 15),
+            onTimeout: () => throw const BilibiliApiException(
+              '加载超时，请检查网络后重试',
+            ),
+          );
     });

@@ -455,4 +455,18 @@ void main() {
 
     expect(scrollable.position.pixels, closeTo(offsetBefore, 0.5));
   });
+
+  test('formatClock 格式化为 m:ss / h:mm:ss，不出现插值错误文本', () {
+    expect(formatClock(const Duration(seconds: 0)), '0:00');
+    expect(formatClock(const Duration(seconds: 65)), '1:05');
+    expect(formatClock(const Duration(seconds: 408)), '6:48');
+    expect(
+      formatClock(const Duration(hours: 1, minutes: 2, seconds: 3)),
+      '1:02:03',
+    );
+    expect(
+      formatClock(const Duration(hours: 10, minutes: 0, seconds: 0)),
+      '10:00:00',
+    );
+  });
 }

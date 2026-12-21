@@ -19,6 +19,9 @@ class PlaybackItem {
     required this.duration,
     this.localPath,
     this.favoriteFolderId,
+    this.pageNo,
+    this.pageTitle,
+    this.pageCount,
   });
 
   final String id;
@@ -39,6 +42,19 @@ class PlaybackItem {
   /// 曲目所属收藏夹 ID，用于把自动缓存音频写入对应收藏夹文件夹。
   final int? favoriteFolderId;
 
+  /// 多 P 视频的分 P 序号（P1 起）；单 P 视频为 null。
+  final int? pageNo;
+
+  /// 多 P 视频的分 P 标题；单 P 视频为 null。
+  final String? pageTitle;
+
+  /// 多 P 视频的分 P 总数；单 P 视频为 null。缓存聚合进度展示用。
+  final int? pageCount;
+
+  /// 多 P 视频的分组键：同一视频的所有分 P 相同，用于队列分组展示。
+  String? get groupKey =>
+      pageNo == null ? null : (bvid.isNotEmpty ? bvid : 'av$aid');
+
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
   factory PlaybackItem.fromVideoDetail({
@@ -46,9 +62,11 @@ class PlaybackItem {
     int? cid,
     int? favoriteFolderId,
     String? coverPath,
+    VideoPage? pageInfo,
   }) {
     final targetCid = cid ?? detail.cid;
     final videoKey = detail.bvid.isNotEmpty ? detail.bvid : 'av${detail.aid}';
+    final isMultiPage = detail.pages.length > 1;
     return PlaybackItem(
       id: '$videoKey:$targetCid',
       title: detail.title,
@@ -60,6 +78,16 @@ class PlaybackItem {
       cid: targetCid,
       duration: Duration(seconds: detail.durationSeconds),
       favoriteFolderId: favoriteFolderId,
+      // 仅多 P 视频携带分 P 信息，队列按文件夹分组展示。
+      pageNo: isMultiPage
+          ? (pageInfo?.page ??
+                [
+                  for (final p in detail.pages)
+                    if (p.cid == targetCid) p.page,
+                ].firstOrNull)
+          : null,
+      pageTitle: isMultiPage ? pageInfo?.part : null,
+      pageCount: isMultiPage ? detail.pages.length : null,
     );
   }
 
@@ -81,6 +109,8 @@ class PlaybackItem {
       duration: track.duration,
       localPath: track.localPath,
       favoriteFolderId: favoriteFolderId ?? track.favoriteFolderId,
+      pageNo: track.pageNo,
+      pageCount: track.pageCount,
     );
   }
 
@@ -111,9 +141,15 @@ class PlaybackItem {
     );
   }
 
-  /// 补全详情解析出的 cid。
-  PlaybackItem withResolvedCid(int resolvedCid) {
-    if (resolvedCid <= 0 || resolvedCid == cid) return this;
+  /// 补全详情解析出的 cid；多 P 视频可附带分 P 信息与分 P 总数。
+  PlaybackItem withResolvedCid(
+    int resolvedCid, {
+    VideoPage? pageInfo,
+    int? pageCount,
+  }) {
+    if (resolvedCid <= 0 || resolvedCid == cid) {
+      if (pageCount == null && pageInfo == null) return this;
+    }
     final videoKey = bvid.isNotEmpty ? bvid : 'av$aid';
     return PlaybackItem(
       id: '$videoKey:$resolvedCid',
@@ -127,6 +163,9 @@ class PlaybackItem {
       duration: duration,
       localPath: localPath,
       favoriteFolderId: favoriteFolderId,
+      pageNo: pageInfo?.page ?? pageNo,
+      pageTitle: pageInfo?.part ?? pageTitle,
+      pageCount: pageCount ?? this.pageCount,
     );
   }
 
@@ -143,6 +182,8 @@ class PlaybackItem {
       durationMs: duration.inMilliseconds,
       localPath: localPath,
       favoriteFolderId: favoriteFolderId,
+      pageNo: pageNo,
+      pageCount: pageCount,
     );
   }
 }

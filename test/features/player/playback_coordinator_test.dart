@@ -6,7 +6,6 @@ import 'package:musplay/data/models/audio_stream.dart';
 import 'package:musplay/features/player/application/playback_coordinator.dart';
 import 'package:musplay/features/player/domain/audio_engine.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
-import 'package:musplay/features/player/domain/playback_position_store.dart';
 import 'package:musplay/features/player/domain/player_state.dart';
 
 import '../../helpers/fake_audio_engine.dart';
@@ -60,23 +59,6 @@ class _HangingLoadAudioEngine extends FakeAudioEngine {
     loadedUrls.add(url);
     loadedHeaders.add(Map<String, String>.from(headers));
     return Completer<void>().future;
-  }
-}
-
-class _MemoryPositionStore implements PlaybackPositionStore {
-  final Map<String, Duration> values = {};
-
-  @override
-  Future<Duration?> load(String itemId) async => values[itemId];
-
-  @override
-  Future<void> save(String itemId, Duration position) async {
-    values[itemId] = position;
-  }
-
-  @override
-  Future<void> clear(String itemId) async {
-    values.remove(itemId);
   }
 }
 
@@ -676,13 +658,11 @@ void main() {
       expect(engine.speeds.last, 3.0);
     });
 
-    test('暂停保存进度，重新加载时从断点继续', () async {
-      final store = _MemoryPositionStore();
+    test('每次播放都从头开始，不恢复上次进度', () async {
       final localEngine = FakeAudioEngine();
       final local = PlaybackCoordinator(
         engine: localEngine,
         resolveStream: (item, {forceRefresh = false}) async => _stream(),
-        positionStore: store,
       );
       addTearDown(local.dispose);
 
@@ -691,16 +671,19 @@ void main() {
       await local.seek(const Duration(seconds: 55));
       await local.pause();
       await _flush();
-
-      expect(store.values['1'], const Duration(seconds: 55));
+      final seeksBeforeReload = localEngine.seeks.length;
 
       await local.playItem(_item('2'));
       await _flush();
       await local.playItem(_item('1'));
       await _flush();
 
-      expect(localEngine.seeks.last, const Duration(seconds: 55));
-      expect(local.state.position, const Duration(seconds: 55));
+      // 不记录进度：重新加载后不再 seek 到上次位置，从头播放。
+      expect(
+        localEngine.seeks.sublist(seeksBeforeReload),
+        everyElement(Duration.zero),
+      );
+      expect(local.state.position, Duration.zero);
     });
   });
 }

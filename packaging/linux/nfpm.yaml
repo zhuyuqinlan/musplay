@@ -62,3 +62,6 @@ contents:
       owner: root
       group: root
       mode: 0644
+scripts:
+  # 卸载时清理 KDE KGlobalAccel 中残留的全局快捷键注册（对非 KDE / 未注册环境无副作用）。
+  preremove: packaging/linux/preremove.sh

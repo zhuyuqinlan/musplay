@@ -12,9 +12,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
+import 'core/network/network_providers.dart';
 import 'core/storage/app_paths.dart';
 import 'core/storage/preferences.dart';
 import 'core/utils/bundled_libmpv.dart';
+import 'features/player/application/playback_heartbeat.dart';
 import 'features/player/application/player_providers.dart';
 import 'features/player/infrastructure/audio_service_handler.dart';
 import 'features/settings/application/global_hotkeys_controller.dart';
@@ -63,6 +65,10 @@ Future<void> main() async {
         engineInitErrorProvider.overrideWithValue(engineInitError),
     ],
   );
+
+  // 防风控基础：补齐 buvid3/4、b_nut 与 bili_ticket 设备 Cookie（后台执行，
+  // 失败不阻塞启动）。
+  unawaited(container.read(biliTicketServiceProvider).ensureDeviceIdentity());
 
   try {
     final session = await AudioSession.instance;
@@ -114,4 +120,7 @@ Future<void> main() async {
       ),
     );
   }
+
+  // 播放心跳上报：模拟网页端播放行为信号，降低移动端播放风控概率。
+  container.read(playbackHeartbeatProvider);
 }

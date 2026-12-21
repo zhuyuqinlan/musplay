@@ -98,12 +98,9 @@ class CachedFavorites {
 }
 
 class _CoverTask {
-  _CoverTask.folder(this.folderKey, this.url)
-    : isFolder = true,
-      itemKey = null;
+  _CoverTask.folder(this.folderKey, this.url) : isFolder = true, itemKey = null;
 
-  _CoverTask.item(this.folderKey, this.itemKey, this.url)
-    : isFolder = false;
+  _CoverTask.item(this.folderKey, this.itemKey, this.url) : isFolder = false;
 
   final bool isFolder;
   final String folderKey;
@@ -382,17 +379,26 @@ class FavoritesCacheRepository {
   }
 
   /// 记录某首曲目已缓存到本地；同时更新所属收藏夹歌曲条目的 `audio_file`。
+  ///
+  /// 音频引用 key 带 cid（多 P 视频按分 P 区分）；收藏夹条目仍用旧 key。
   void recordAudioFile(StoredTrack track, String absolutePath) {
     if (_disposed) return;
     final relative = _paths.relativePath(absolutePath);
     if (relative == null || !_fileExists(relative)) return;
     final key = _videoKey(track.bvid, track.aid);
+    final cidKey = track.cid > 0 ? _cidVideoKey(key, track.cid) : null;
     final raw = _readRawJson() ?? _emptyRaw();
     final rawAudioRefs = raw['audio_refs'];
     final audioRefs = rawAudioRefs is Map
         ? Map<String, dynamic>.from(rawAudioRefs)
         : <String, dynamic>{};
-    audioRefs[key] = relative;
+    if (cidKey != null) {
+      audioRefs[cidKey] = relative;
+      // 同一视频未带 cid 的旧引用已过期（被按分 P 的引用取代）。
+      audioRefs.remove(key);
+    } else {
+      audioRefs[key] = relative;
+    }
     raw['audio_refs'] = audioRefs;
 
     final pages = raw['pages'];
@@ -494,7 +500,8 @@ class FavoritesCacheRepository {
 
     final removedCoverTasks = <String>{};
     _coverQueue.removeWhere((task) {
-      final matched = !task.isFolder &&
+      final matched =
+          !task.isFolder &&
           task.folderKey == folderKey &&
           keys.contains(task.itemKey);
       if (matched) removedCoverTasks.add(task.id);
@@ -515,15 +522,26 @@ class FavoritesCacheRepository {
   }
 
   /// 返回曲目已缓存的本地音频绝对路径；文件不存在时返回 null。
-  String? audioPathFor({String? bvid, int? aid}) {
+  ///
+  /// 提供 [cid] 时只匹配同一分 P 的缓存引用（引用 key 带 cid），避免多 P
+  /// 视频的其他分 P 播放到第一个 P 的音频。旧格式无 cid 的引用仅在未提供
+  /// cid 或 cid 无法确认时使用。
+  String? audioPathFor({String? bvid, int? aid, int? cid}) {
     final key = _videoKey(bvid ?? '', aid ?? 0);
+    final cidKey = cid != null && cid > 0 ? _cidVideoKey(key, cid) : null;
     final raw = _readRawJson();
     if (raw == null) return null;
     final audioRefs = raw['audio_refs'];
     if (audioRefs is Map) {
+      if (cidKey != null) {
+        final relative = asString(audioRefs[cidKey]);
+        if (_fileExists(relative)) return _paths.absolutePath(relative);
+        return null;
+      }
       final relative = asString(audioRefs[key]);
       if (_fileExists(relative)) return _paths.absolutePath(relative);
     }
+    if (cidKey != null) return null;
     final pages = raw['pages'];
     if (pages is Map) {
       for (final page in pages.values) {
@@ -815,4 +833,7 @@ class FavoritesCacheRepository {
 
   static String _videoKey(String bvid, int aid) =>
       bvid.isNotEmpty ? bvid : 'av$aid';
+
+  /// 带 cid 的音频引用 key，多 P 视频按分 P 区分本地缓存。
+  static String _cidVideoKey(String videoKey, int cid) => '$videoKey:cid$cid';
 }
