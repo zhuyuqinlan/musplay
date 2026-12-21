@@ -2,7 +2,7 @@
   #define Arch "amd64"
 #endif
 #ifndef Version
-  #define Version "1.1.0"
+  #define Version "1.1.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\build\windows\x64\runner\Release"

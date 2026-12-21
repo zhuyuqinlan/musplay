@@ -393,16 +393,19 @@ class LibraryActions {
       return const ActionResult.failure('收藏夹是空的');
     }
     try {
+      final sourceIndex = startIndex.clamp(0, videos.length - 1);
       final expanded = await _expandFavoriteVideos(
         videos,
         favoriteFolderId: favoriteFolderId,
       );
       final items = expanded.items;
-      final target = startIndex.clamp(0, items.length - 1);
+      // 多 P 视频会展开成多个队列项，必须按来源视频的起始位置定位，
+      // 不能直接拿收藏夹列表下标当作展开后的队列下标。
+      final target = expanded.videoStarts[sourceIndex];
       await _ref
           .read(playbackCoordinatorProvider)
           .playQueue(items, startIndex: target);
-      final title = videos[startIndex.clamp(0, videos.length - 1)].title;
+      final title = videos[sourceIndex].title;
       return ActionResult.success('正在播放 · ${title.isEmpty ? '未命名视频' : title}');
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
@@ -535,14 +538,17 @@ class LibraryActions {
   /// 数——多 P 视频逐分 P 构造队列项（已缓存的分 P 播放时自动走本地
   /// 文件）；单 P 视频沿用本地缓存捷径或解析出的条目；解析失败时回退
   /// 本地缓存 / 占位条目（播放时再解析）。
-  Future<({List<PlaybackItem> items, int expandedCount})> _expandFavoriteVideos(
+  Future<({List<PlaybackItem> items, List<int> videoStarts, int expandedCount})>
+  _expandFavoriteVideos(
     List<FavoriteVideo> videos, {
     required int favoriteFolderId,
   }) async {
     final repository = _ref.read(videoRepositoryProvider);
     final items = <PlaybackItem>[];
+    final videoStarts = <int>[];
     var expandedCount = 0;
     for (final video in videos) {
+      videoStarts.add(items.length);
       // 断网 / 离线优先：全部分 P 都已缓存时直接用本地文件。
       final fullyCached = _fullyCachedLocalItem(
         video,
@@ -587,7 +593,11 @@ class LibraryActions {
         );
       }
     }
-    return (items: items, expandedCount: expandedCount);
+    return (
+      items: items,
+      videoStarts: videoStarts,
+      expandedCount: expandedCount,
+    );
   }
 
   /// 本地缓存且已知分 P 总数、并全部缓存完成时的离线播放项。

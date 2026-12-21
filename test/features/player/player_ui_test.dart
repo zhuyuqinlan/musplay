@@ -19,6 +19,7 @@ import 'package:musplay/features/player/presentation/queue_panel.dart';
 import 'package:musplay/features/player/presentation/widgets/player_bar.dart';
 import 'package:musplay/features/player/presentation/widgets/player_controls.dart';
 import 'package:musplay/features/player/presentation/widgets/player_progress.dart';
+import 'package:musplay/features/player/presentation/widgets/video_comments_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/fake_audio_engine.dart';
@@ -54,6 +55,45 @@ class _TestDioAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _CommentsDioAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final Object body = options.uri.path == '/x/v2/reply/main'
+        ? {
+            'code': 0,
+            'data': {
+              'cursor': {'is_end': true, 'next': 0, 'all_count': 10},
+              'replies': [
+                for (var i = 1; i <= 10; i++)
+                  {
+                    'rpid': 1000 + i,
+                    'ctime': 1700000000,
+                    'like': i,
+                    'rcount': 0,
+                    'member': {'mid': i, 'uname': '用户$i', 'avatar': ''},
+                    'content': {'message': '评论 $i'},
+                  },
+              ],
+            },
+          }
+        : {'code': -404, 'message': 'not found'};
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 PlaybackItem _item(String id, String title) => PlaybackItem(
   id: id,
   title: title,
@@ -70,6 +110,7 @@ Future<ProviderContainer> _pumpShell(
   Size size, {
   List<PlaybackItem> queue = const [],
   FakeAudioEngine? engine,
+  HttpClientAdapter? adapter,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -83,7 +124,7 @@ Future<ProviderContainer> _pumpShell(
       sharedPreferencesProvider.overrideWithValue(preferences),
       secureKeyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
       dioProvider.overrideWithValue(
-        createBilibiliDio(adapter: _TestDioAdapter()),
+        createBilibiliDio(adapter: adapter ?? _TestDioAdapter()),
       ),
       playbackCoordinatorProvider.overrideWith((ref) {
         final coordinator = createTestPlaybackCoordinator(engine: engine);
@@ -279,6 +320,61 @@ void main() {
     expect(engine.seeks, isNotEmpty);
     expect(engine.seeks.last.inMilliseconds, closeTo(150000, 1500));
     expect(coordinator.state.position.inMilliseconds, closeTo(150000, 2000));
+  });
+
+  testWidgets('移动端全屏播放页评论区嵌入页面滚动并保留回到第一条', (tester) async {
+    final adapter = _CommentsDioAdapter();
+    final container = await _pumpShell(
+      tester,
+      const Size(400, 800),
+      queue: [_item('a', '移动端曲目')],
+      adapter: adapter,
+    );
+
+    await tester.tap(find.text('移动端曲目'));
+    await tester.pumpAndSettle();
+
+    final deferred = tester.widget<DeferredVideoCommentsPanel>(
+      find.byType(DeferredVideoCommentsPanel),
+    );
+    expect(deferred.embedded, isTrue);
+    final panel = find.byType(VideoCommentsPanel);
+    expect(panel, findsOneWidget);
+    expect(
+      find.ancestor(of: panel, matching: find.byType(SingleChildScrollView)),
+      findsOneWidget,
+    );
+
+    await tester.drag(
+      find.descendant(
+        of: find.byType(NowPlayingView),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      const Offset(0, -3000),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('评论 10'), findsOneWidget);
+    expect(tester.getSize(panel).height, greaterThan(320));
+    expect(find.text('回到第一条'), findsOneWidget);
+
+    final scrollable = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(NowPlayingView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    final before = scrollable.position.pixels;
+    await tester.tap(find.text('回到第一条'));
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, lessThan(before));
+    expect(find.text('评论'), findsWidgets);
+    expect(
+      container.read(playbackCoordinatorProvider).state.currentItem?.id,
+      'a',
+    );
   });
 
   testWidgets('桌面端播放栏拖动进度条可跳转', (tester) async {

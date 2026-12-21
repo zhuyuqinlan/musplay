@@ -690,6 +690,133 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
   });
 
+  testWidgets('收藏夹多 P 视频展开后点击其它视频从该视频开始播放', (tester) async {
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final adapter = _FakeAdapter((options) {
+      final path = options.uri.path;
+      if (path == '/x/web-interface/nav') {
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'vipStatus': 0,
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {
+            'list': [
+              {'id': 100, 'title': '默认收藏夹', 'media_count': 2},
+            ],
+          },
+        });
+      }
+      if (path == '/x/v3/fav/resource/list') {
+        return _json({
+          'code': 0,
+          'data': {
+            'info': {'title': '默认收藏夹'},
+            'has_more': false,
+            'medias': [
+              {
+                'aid': 170001,
+                'bvid': 'BV1xx411c7mA',
+                'title': '多P视频',
+                'duration': 120,
+                'upper': {'mid': 1, 'name': 'UP 主'},
+              },
+              {
+                'aid': 170002,
+                'bvid': 'BV1xx411c7mB',
+                'title': '第二首',
+                'duration': 70,
+                'upper': {'mid': 1, 'name': 'UP 主'},
+              },
+            ],
+          },
+        });
+      }
+      if (path == '/x/web-interface/wbi/view') {
+        final bvid = '${options.queryParameters['bvid'] ?? ''}';
+        if (bvid == 'BV1xx411c7mA') {
+          return _json({
+            'code': 0,
+            'data': {
+              'aid': 170001,
+              'bvid': bvid,
+              'cid': 2001,
+              'title': '多P视频',
+              'desc': '',
+              'pic': '',
+              'duration': 120,
+              'owner': {'mid': 1, 'name': 'UP 主', 'face': ''},
+              'stat': {'view': 1},
+              'pages': [
+                {'cid': 2001, 'page': 1, 'part': '第一P', 'duration': 60},
+                {'cid': 2002, 'page': 2, 'part': '第二P', 'duration': 60},
+              ],
+            },
+          });
+        }
+        return _json({
+          'code': 0,
+          'data': {
+            'aid': 170002,
+            'bvid': bvid,
+            'cid': 3001,
+            'title': '第二首',
+            'desc': '',
+            'pic': '',
+            'duration': 70,
+            'owner': {'mid': 1, 'name': 'UP 主', 'face': ''},
+            'stat': {'view': 1},
+            'pages': [
+              {'cid': 3001, 'page': 1, 'part': '', 'duration': 70},
+            ],
+          },
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    final container = await _pumpPage(
+      tester,
+      const FavoritesPage(),
+      secureStore: secureStore,
+      dio: createBilibiliDio(adapter: adapter),
+    );
+
+    await tester.tap(find.text('第二首'));
+    await tester.pumpAndSettle();
+
+    final coordinator = container.read(playbackCoordinatorProvider);
+    expect(coordinator.state.queue.map((item) => item.id).toList(), [
+      'BV1xx411c7mA:2001',
+      'BV1xx411c7mA:2002',
+      'BV1xx411c7mB:0',
+    ]);
+    expect(coordinator.state.currentItem?.id, 'BV1xx411c7mB:0');
+    expect(coordinator.state.currentItem?.title, '第二首');
+  });
+
   testWidgets('点击最近播放条目以当前列表为队列并从该条目开始播放', (tester) async {
     final recent = [
       {

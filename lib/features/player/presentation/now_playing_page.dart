@@ -135,7 +135,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     final commentsBlock = _Reveal(
       index: 2,
       revealed: _revealed,
-      child: DeferredVideoCommentsPanel(aid: item?.aid ?? 0),
+      child: DeferredVideoCommentsPanel(aid: item?.aid ?? 0, embedded: true),
     );
 
     // 分 P 区块：仅当当前曲目是多 P 视频的分 P，且队列中该视频有多个分 P
@@ -280,7 +280,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         secondaryControls,
         if (item != null) ...[
           const SizedBox(height: AppTokens.space6),
-          SizedBox(height: 320, child: commentsBlock),
+          SizedBox(width: double.infinity, child: commentsBlock),
         ],
       ],
     );
@@ -484,9 +484,7 @@ class _PageRow extends StatelessWidget {
                 height: 18,
                 margin: const EdgeInsets.only(right: AppTokens.space2),
                 decoration: BoxDecoration(
-                  color: current
-                      ? colorScheme.primary
-                      : Colors.transparent,
+                  color: current ? colorScheme.primary : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppTokens.radiusFull),
                 ),
               ),
