@@ -319,7 +319,19 @@ class MusplayAudioHandler extends BaseAudioHandler {
   }
 
   MediaItem _toMediaItem(PlaybackItem item, {String? resolvedArtPath}) {
-    final displaySubtitle = item.author.isEmpty ? '未知 UP 主' : item.author;
+    // 多 P 视频在媒体卡片标注当前分 P：标题附「P2 分P标题」，副标题附「P2/N」。
+    final pageNo = item.pageNo;
+    final isMultiPage = pageNo != null && (item.pageCount ?? 0) > 1;
+    final pageTitle = item.pageTitle;
+    final displayTitle = isMultiPage
+        ? (pageTitle == null || pageTitle.isEmpty
+              ? '${item.title} P$pageNo'
+              : '${item.title} P$pageNo $pageTitle')
+        : item.title;
+    final authorPrefix = item.author.isEmpty ? '未知 UP 主' : item.author;
+    final displaySubtitle = isMultiPage
+        ? '$authorPrefix · P$pageNo/${item.pageCount}'
+        : authorPrefix;
     final localCover = item.coverPath;
     final hasLocalCover =
         localCover != null &&
@@ -342,12 +354,12 @@ class MusplayAudioHandler extends BaseAudioHandler {
         : BilibiliConstants.streamHeaders;
     return MediaItem(
       id: item.id,
-      title: item.title,
+      title: displayTitle,
       artist: displaySubtitle,
       duration: item.duration,
       artUri: artUri,
       artHeaders: artHeaders,
-      displayTitle: item.title,
+      displayTitle: displayTitle,
       displaySubtitle: displaySubtitle,
       extras: {'bvid': item.bvid, 'aid': item.aid, 'cid': item.cid},
     );

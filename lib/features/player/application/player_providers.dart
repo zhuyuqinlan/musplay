@@ -91,7 +91,16 @@ final playbackCoordinatorProvider = Provider<PlaybackCoordinator>((ref) {
               aid: target.aid > 0 ? target.aid : null,
             );
         if (detail.cid <= 0) return null;
-        return target.withResolvedCid(detail.cid);
+        final pages = detail.pages;
+        final multiPage = pages.length > 1;
+        final matched = multiPage
+            ? pages.where((p) => p.cid == detail.cid).firstOrNull
+            : null;
+        return target.withResolvedCid(
+          detail.cid,
+          pageInfo: matched,
+          pageCount: multiPage ? pages.length : null,
+        );
       },
     ),
     engineInitError: ref.watch(engineInitErrorProvider),

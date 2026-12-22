@@ -67,6 +67,12 @@ class PlaybackItem {
     final targetCid = cid ?? detail.cid;
     final videoKey = detail.bvid.isNotEmpty ? detail.bvid : 'av${detail.aid}';
     final isMultiPage = detail.pages.length > 1;
+    // 多 P 时按 cid 匹配分 P，时长取分 P 自身时长而非整片总时长。
+    final matchedPage = isMultiPage
+        ? (pageInfo ??
+              detail.pages.where((p) => p.cid == targetCid).firstOrNull)
+        : null;
+    final pageDuration = matchedPage?.durationSeconds ?? 0;
     return PlaybackItem(
       id: '$videoKey:$targetCid',
       title: detail.title,
@@ -76,17 +82,19 @@ class PlaybackItem {
       bvid: detail.bvid,
       aid: detail.aid,
       cid: targetCid,
-      duration: Duration(seconds: detail.durationSeconds),
+      duration: Duration(
+        seconds: pageDuration > 0 ? pageDuration : detail.durationSeconds,
+      ),
       favoriteFolderId: favoriteFolderId,
       // 仅多 P 视频携带分 P 信息，队列按文件夹分组展示。
       pageNo: isMultiPage
-          ? (pageInfo?.page ??
+          ? (matchedPage?.page ??
                 [
                   for (final p in detail.pages)
                     if (p.cid == targetCid) p.page,
                 ].firstOrNull)
           : null,
-      pageTitle: isMultiPage ? pageInfo?.part : null,
+      pageTitle: isMultiPage ? matchedPage?.part : null,
       pageCount: isMultiPage ? detail.pages.length : null,
     );
   }
