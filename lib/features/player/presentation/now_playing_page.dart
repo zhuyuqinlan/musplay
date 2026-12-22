@@ -37,12 +37,34 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
   /// 控制内容自下而上错开淡入（封面 → 标题 → 进度 → 控制）。
   bool _revealed = false;
 
+  /// 页面滚动后给顶栏铺上实底，避免内容与返回按钮重叠后看不清。
+  bool _scrolled = false;
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _revealed = true);
     });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final scrolled =
+        position.hasContentDimensions && position.pixels > AppTokens.space2;
+    if (scrolled != _scrolled && mounted) {
+      setState(() => _scrolled = scrolled);
+    }
   }
 
   @override
@@ -285,22 +307,12 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       ],
     );
 
+    final topBarColor = theme.scaffoldBackgroundColor;
+    final dividerColor = colorScheme.outlineVariant.withValues(alpha: 0.6);
+
     return Scaffold(
       body: Stack(
         children: [
-          // 顶栏：左侧「返回」。
-          Positioned(
-            top: 0,
-            left: 0,
-            child: SafeArea(
-              bottom: false,
-              child: IconButton(
-                tooltip: '返回',
-                onPressed: widget.onClose,
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-            ),
-          ),
           Padding(
             padding: EdgeInsets.fromLTRB(
               pagePadding,
@@ -308,7 +320,44 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               pagePadding,
               pagePadding,
             ),
-            child: SingleChildScrollView(child: body),
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: body,
+            ),
+          ),
+          // 顶栏：左侧「返回」；滚动后铺实底并置于内容之上，保证始终可辨。
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: AnimatedContainer(
+              duration: AppTokens.durationBase,
+              curve: AppTokens.curveEnter,
+              decoration: BoxDecoration(
+                color: _scrolled
+                    ? topBarColor
+                    : topBarColor.withValues(alpha: 0),
+                border: Border(
+                  bottom: BorderSide(
+                    color: _scrolled ? dividerColor : Colors.transparent,
+                  ),
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: SizedBox(
+                  height: AppTokens.controlHit,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: IconButton(
+                      tooltip: '返回',
+                      onPressed: widget.onClose,
+                      icon: const Icon(Icons.arrow_back_rounded),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -395,7 +444,7 @@ class _PageListBlockState extends State<_PageListBlock> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 折叠头部：当前分 P 摘要 + 分 P 总数 + 下拉箭头。
+          // 头部：点击展开 / 收起分 P 列表；具体分 P 行点击后播放。
           Material(
             color: Colors.transparent,
             child: InkWell(

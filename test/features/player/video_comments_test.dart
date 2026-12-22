@@ -143,7 +143,7 @@ void main() {
     // 首屏内容不足以滚动时也会自动加载下一页，无需手动点击。
     expect(find.text('第二页评论'), findsOneWidget);
     expect(find.text('继续下滑自动加载更多'), findsNothing);
-    expect(find.byTooltip('回到第一条评论'), findsNothing);
+    expect(find.byTooltip('回到顶部'), findsNothing);
   });
 
   testWidgets('评论量很大时游标分页返回空页不会清空总数或头部', (tester) async {
@@ -208,7 +208,7 @@ void main() {
     expect(find.text('继续下滑自动加载更多'), findsNothing);
   });
 
-  testWidgets('滚动到底部自动加载下一页，并可一键回到第一条评论', (tester) async {
+  testWidgets('滚动到底部自动加载下一页，并可一键回到顶部', (tester) async {
     var nextPageRequests = 0;
     final adapter = _FakeAdapter((options) {
       final cursor =
@@ -279,7 +279,7 @@ void main() {
     expect(nextPageRequests, 0);
     expect(find.text('第一页评论 1'), findsOneWidget);
     expect(find.text('第二页自动加载评论'), findsNothing);
-    expect(find.byTooltip('回到第一条评论'), findsNothing);
+    expect(find.byTooltip('回到顶部'), findsNothing);
 
     await tester.drag(find.byType(ListView), const Offset(0, -900));
     await tester.pumpAndSettle();
@@ -287,12 +287,12 @@ void main() {
     expect(nextPageRequests, 1);
     expect(find.text('第二页自动加载评论'), findsOneWidget);
     expect(find.text('继续下滑自动加载更多'), findsNothing);
-    expect(find.text('回到第一条'), findsOneWidget);
+    expect(find.text('回到顶部'), findsOneWidget);
 
-    await tester.tap(find.text('回到第一条'));
+    await tester.tap(find.text('回到顶部'));
     await tester.pumpAndSettle();
 
-    expect(find.text('回到第一条'), findsNothing);
+    expect(find.text('回到顶部'), findsNothing);
     expect(find.text('第一页评论 1'), findsOneWidget);
   });
 

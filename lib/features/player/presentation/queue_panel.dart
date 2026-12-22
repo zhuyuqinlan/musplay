@@ -173,10 +173,7 @@ class _QueuePanelBodyState extends ConsumerState<QueuePanelBody> {
                           final realIndex = segment.start;
                           final item = segment.items.first;
                           return _QueueTile(
-                            key: _itemKeys.putIfAbsent(
-                              item.id,
-                              GlobalKey.new,
-                            ),
+                            key: _itemKeys.putIfAbsent(item.id, GlobalKey.new),
                             item: item,
                             current: realIndex == state.currentIndex,
                             playing: state.isPlaying,
@@ -417,100 +414,81 @@ class _GroupFolderState extends State<_GroupFolder> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 折叠头部：视频标题 + 分 P 数徽标 + 展开箭头。
-        MouseRegion(
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                if (!_expanded) {
-                  // 点击折叠头部播放当前分 P（若有），否则播放段首。
-                  widget.onPlayAt(
-                    current != null
-                        ? widget.startIndex + widget.items.indexOf(current)
-                        : widget.startIndex,
-                  );
-                }
-                setState(() => _expanded = !_expanded);
-              },
-              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-              hoverColor: appColors.hover,
-              highlightColor: appColors.hover,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 2,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    // 当前段内有曲目播放时显示 accent 竖条。
-                    AnimatedContainer(
-                      duration: AppTokens.durationBase,
-                      curve: AppTokens.curveEnter,
-                      width: 3,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: current != null
-                            ? appColors.accent
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(
-                          AppTokens.radiusFull,
-                        ),
+        // 多 P 视频折叠头部：点击展开 / 收起分 P 列表；具体分 P 行点击后播放。
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+            hoverColor: appColors.hover,
+            highlightColor: appColors.hover,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(2, 8, 4, 8),
+              child: Row(
+                children: [
+                  // 当前段内有曲目播放时显示 accent 竖条。
+                  AnimatedContainer(
+                    duration: AppTokens.durationBase,
+                    curve: AppTokens.curveEnter,
+                    width: 3,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: current != null
+                          ? appColors.accent
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+                    ),
+                  ),
+                  const SizedBox(width: AppTokens.space3),
+                  Expanded(
+                    child: Text(
+                      widget.items.first.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: current != null ? colorScheme.primary : null,
                       ),
                     ),
-                    const SizedBox(width: AppTokens.space3),
-                    Expanded(
-                      child: Text(
-                        widget.items.first.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: current != null ? colorScheme.primary : null,
-                        ),
+                  ),
+                  const SizedBox(width: AppTokens.space2),
+                  // 分 P 数徽标。
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space2,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+                      border: Border.fromBorderSide(
+                        BorderSide(color: colorScheme.outlineVariant),
                       ),
                     ),
-                    const SizedBox(width: AppTokens.space2),
-                    // 分 P 数徽标。
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppTokens.space2,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(
-                          AppTokens.radiusFull,
-                        ),
-                        border: Border.fromBorderSide(
-                          BorderSide(color: colorScheme.outlineVariant),
-                        ),
-                      ),
-                      child: Text(
-                        '${widget.items.length} 个分 P',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppTokens.space2),
-                    // 正在播放标识：音柱。
-                    SizedBox(
-                      width: AppTokens.controlHit - 8,
-                      child: current != null && widget.playing
-                          ? const _EqualizerBars()
-                          : null,
-                    ),
-                    // 展开箭头。
-                    AnimatedRotation(
-                      turns: _expanded ? 0.25 : 0,
-                      duration: AppTokens.durationFast,
-                      child: Icon(
-                        Icons.chevron_right_rounded,
-                        size: 20,
+                    child: Text(
+                      '${widget.items.length} 个分 P',
+                      style: theme.textTheme.labelSmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: AppTokens.space2),
+                  // 正在播放标识：音柱。
+                  SizedBox(
+                    width: AppTokens.controlHit - 8,
+                    child: current != null && widget.playing
+                        ? const _EqualizerBars()
+                        : null,
+                  ),
+                  // 展开箭头。
+                  AnimatedRotation(
+                    turns: _expanded ? 0.25 : 0,
+                    duration: AppTokens.durationFast,
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

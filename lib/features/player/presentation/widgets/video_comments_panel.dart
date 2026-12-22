@@ -116,9 +116,9 @@ class VideoCommentsPanel extends ConsumerStatefulWidget {
 
 class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
   final ScrollController _scrollController = ScrollController();
-  bool _showBackToFirst = false;
+  bool _showBackToTop = false;
   bool _loadCheckScheduled = false;
-  OverlayEntry? _backToFirstOverlay;
+  OverlayEntry? _backToTopOverlay;
 
   @override
   void initState() {
@@ -136,12 +136,13 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.embedded) return;
       final position = _parentPosition;
-      final show = position != null &&
+      final show =
+          position != null &&
           position.hasContentDimensions &&
           position.pixels > 120;
-      if (show != _showBackToFirst) {
-        setState(() => _showBackToFirst = show);
-        _syncBackToFirstOverlay(show);
+      if (show != _showBackToTop) {
+        setState(() => _showBackToTop = show);
+        _syncBackToTopOverlay(show);
       }
     });
   }
@@ -164,15 +165,15 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
         _scrollController.removeListener(_onScroll);
         _attachParentScroll();
       } else {
-        _removeBackToFirstOverlay();
+        _removeBackToTopOverlay();
         _parentPosition?.removeListener(_onScroll);
         _parentPosition = null;
         _scrollController.addListener(_onScroll);
       }
     }
     if (oldWidget.aid != widget.aid) {
-      _showBackToFirst = false;
-      _removeBackToFirstOverlay();
+      _showBackToTop = false;
+      _removeBackToTopOverlay();
       if (!widget.embedded && _scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -182,7 +183,7 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
 
   @override
   void dispose() {
-    _removeBackToFirstOverlay();
+    _removeBackToTopOverlay();
     _parentPosition?.removeListener(_onScroll);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -192,34 +193,35 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
   /// 嵌入模式监听页面外层滚动视图；非嵌入模式监听内部滚动控制器。
   ScrollPosition? _parentPosition;
 
-  /// 嵌入模式下用根 Overlay 悬浮「回到第一条」，使其常驻视口右下角，
+  /// 嵌入模式下用根 Overlay 悬浮「回到顶部」，使其常驻视口右下角，
   /// 不随页面内容滚动；非嵌入模式仍在面板内部的 Stack 中悬浮。
-  void _syncBackToFirstOverlay(bool show) {
+  /// 悬浮在整页滚动层级上，点击回到页面（或面板）最顶部。
+  void _syncBackToTopOverlay(bool show) {
     if (!widget.embedded) return;
     if (!show) {
-      _removeBackToFirstOverlay();
+      _removeBackToTopOverlay();
       return;
     }
-    if (_backToFirstOverlay != null) return;
-    _backToFirstOverlay = OverlayEntry(
+    if (_backToTopOverlay != null) return;
+    _backToTopOverlay = OverlayEntry(
       builder: (context) {
         final safeArea = MediaQuery.paddingOf(context);
         return Positioned(
           right: AppTokens.space3 + safeArea.right,
           bottom: AppTokens.space3 + safeArea.bottom,
-          child: _BackToFirstButton(onPressed: _scrollToFirst),
+          child: _BackToTopButton(onPressed: _scrollToTop),
         );
       },
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      Overlay.of(context, rootOverlay: true).insert(_backToFirstOverlay!);
+      Overlay.of(context, rootOverlay: true).insert(_backToTopOverlay!);
     });
   }
 
-  void _removeBackToFirstOverlay() {
-    _backToFirstOverlay?.remove();
-    _backToFirstOverlay = null;
+  void _removeBackToTopOverlay() {
+    _backToTopOverlay?.remove();
+    _backToTopOverlay = null;
   }
 
   void _onScroll() {
@@ -229,9 +231,9 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
         : (_scrollController.hasClients ? _scrollController.position : null);
     if (position == null || !position.hasContentDimensions) return;
     final shouldShow = position.pixels > 120;
-    if (shouldShow != _showBackToFirst && mounted) {
-      setState(() => _showBackToFirst = shouldShow);
-      _syncBackToFirstOverlay(shouldShow);
+    if (shouldShow != _showBackToTop && mounted) {
+      setState(() => _showBackToTop = shouldShow);
+      _syncBackToTopOverlay(shouldShow);
     }
   }
 
@@ -261,22 +263,12 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     });
   }
 
-  final GlobalKey _headerKey = GlobalKey();
-
-  Future<void> _scrollToFirst() async {
-    if (widget.embedded) {
-      final context = _headerKey.currentContext;
-      if (context != null) {
-        await Scrollable.ensureVisible(
-          context,
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
-        );
-      }
-      return;
-    }
-    if (!_scrollController.hasClients) return;
-    await _scrollController.animateTo(
+  Future<void> _scrollToTop() async {
+    final position = widget.embedded
+        ? _parentPosition
+        : (_scrollController.hasClients ? _scrollController.position : null);
+    if (position == null || !position.hasContentDimensions) return;
+    await position.animateTo(
       0,
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
@@ -304,9 +296,9 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
         ? _parentPosition
         : (_scrollController.hasClients ? _scrollController.position : null);
     // 嵌入模式由 Overlay 常驻悬浮；此处仅用于非嵌入模式内部 Stack。
-    final showBackToFirst =
+    final showBackToTop =
         !widget.embedded &&
-        _showBackToFirst &&
+        _showBackToTop &&
         position != null &&
         position.hasContentDimensions &&
         position.pixels > 120;
@@ -357,7 +349,7 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
 
     if (widget.embedded) {
       // 嵌入模式：评论直接铺在页面滚动视图里，随页面滚动加载更多；
-      // 「回到第一条」悬浮在评论块右下角。
+      // 「回到顶部」悬浮在页面右下角，点击回到整页顶部。
       final state = async.value;
       Widget body;
       if (async.isLoading && (state == null || state.items.isEmpty)) {
@@ -406,7 +398,6 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
         body = const SizedBox.shrink();
       }
       return Column(
-        key: _headerKey,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
@@ -483,11 +474,11 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
                     },
                   ),
                 ),
-                if (showBackToFirst)
+                if (showBackToTop)
                   Positioned(
                     right: AppTokens.space3,
                     bottom: AppTokens.space3,
-                    child: _BackToFirstButton(onPressed: _scrollToFirst),
+                    child: _BackToTopButton(onPressed: _scrollToTop),
                   ),
               ],
             ),
@@ -498,19 +489,19 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
   }
 }
 
-class _BackToFirstButton extends StatelessWidget {
-  const _BackToFirstButton({required this.onPressed});
+class _BackToTopButton extends StatelessWidget {
+  const _BackToTopButton({required this.onPressed});
 
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: '回到第一条评论',
+      message: '回到顶部',
       child: FilledButton.tonalIcon(
         onPressed: onPressed,
         icon: const Icon(Icons.vertical_align_top_rounded, size: 18),
-        label: const Text('回到第一条'),
+        label: const Text('回到顶部'),
         style: FilledButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           visualDensity: VisualDensity.compact,

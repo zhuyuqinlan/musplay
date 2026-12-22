@@ -30,6 +30,22 @@ class VideoDetailPage extends ConsumerStatefulWidget {
 class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
   bool _busy = false;
 
+  /// 页面滚动后顶栏铺实底，避免内容与返回按钮重叠后看不清。
+  bool _scrolled = false;
+
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    final metrics = notification.metrics;
+    final scrolled =
+        metrics.axis == Axis.vertical &&
+        metrics.hasContentDimensions &&
+        metrics.pixels > AppTokens.space2;
+    if (scrolled != _scrolled) {
+      setState(() => _scrolled = scrolled);
+    }
+    return false;
+  }
+
   Future<void> _perform(
     Future<ActionResult> Function(LibraryActions) action,
   ) async {
@@ -67,11 +83,21 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
     final async = ref.watch(videoDetailProvider(query));
     final loggedIn = ref.watch(authControllerProvider).value is AuthLoggedIn;
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
+        backgroundColor: _scrolled
+            ? theme.scaffoldBackgroundColor
+            : Colors.transparent,
         surfaceTintColor: Colors.transparent,
+        shape: Border(
+          bottom: BorderSide(
+            color: _scrolled
+                ? colorScheme.outlineVariant.withValues(alpha: 0.6)
+                : Colors.transparent,
+          ),
+        ),
         leading: IconButton(
           tooltip: '返回',
           icon: const Icon(Icons.arrow_back_rounded),
@@ -104,26 +130,29 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
           const SizedBox(width: 4),
         ],
       ),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stackTrace) => _DetailError(
-          message: errorMessageFor(error),
-          onRetry: () => ref.invalidate(videoDetailProvider(query)),
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _handleScroll,
+        child: async.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stackTrace) => _DetailError(
+            message: errorMessageFor(error),
+            onRetry: () => ref.invalidate(videoDetailProvider(query)),
+          ),
+          data: (bundle) {
+            final hasStreams = bundle.playUrl.bestAudio != null;
+            return _DetailBody(
+              bundle: bundle,
+              routeId: widget.routeId,
+              page: widget.page,
+              hasStreams: hasStreams,
+              busy: _busy,
+              onAddToFavorites: loggedIn ? () => _addToFavorites(bundle) : null,
+              onPlayNow: hasStreams ? () => _playNow(bundle) : null,
+              onAddToQueue: hasStreams ? () => _addToQueue(bundle) : null,
+              onPlayNext: hasStreams ? () => _playNext(bundle) : null,
+            );
+          },
         ),
-        data: (bundle) {
-          final hasStreams = bundle.playUrl.bestAudio != null;
-          return _DetailBody(
-            bundle: bundle,
-            routeId: widget.routeId,
-            page: widget.page,
-            hasStreams: hasStreams,
-            busy: _busy,
-            onAddToFavorites: loggedIn ? () => _addToFavorites(bundle) : null,
-            onPlayNow: hasStreams ? () => _playNow(bundle) : null,
-            onAddToQueue: hasStreams ? () => _addToQueue(bundle) : null,
-            onPlayNext: hasStreams ? () => _playNext(bundle) : null,
-          );
-        },
       ),
     );
   }

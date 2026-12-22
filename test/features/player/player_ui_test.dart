@@ -105,6 +105,20 @@ PlaybackItem _item(String id, String title) => PlaybackItem(
   duration: const Duration(seconds: 200),
 );
 
+PlaybackItem _multiPageItem(String id, String title, int page) => PlaybackItem(
+  id: id,
+  title: title,
+  author: '某UP主',
+  coverUrl: '',
+  bvid: 'BV1xx411c7mE',
+  aid: 2,
+  cid: 100 + page,
+  duration: const Duration(seconds: 100),
+  pageNo: page,
+  pageTitle: page == 1 ? '第一P' : '第二P',
+  pageCount: 2,
+);
+
 Future<ProviderContainer> _pumpShell(
   WidgetTester tester,
   Size size, {
@@ -322,7 +336,7 @@ void main() {
     expect(coordinator.state.position.inMilliseconds, closeTo(150000, 2000));
   });
 
-  testWidgets('移动端全屏播放页评论区嵌入页面滚动并保留回到第一条', (tester) async {
+  testWidgets('移动端全屏播放页评论区嵌入页面滚动并保留回到顶部', (tester) async {
     final adapter = _CommentsDioAdapter();
     final container = await _pumpShell(
       tester,
@@ -356,7 +370,7 @@ void main() {
 
     expect(find.text('评论 10'), findsOneWidget);
     expect(tester.getSize(panel).height, greaterThan(320));
-    expect(find.text('回到第一条'), findsOneWidget);
+    expect(find.text('回到顶部'), findsOneWidget);
 
     final scrollable = tester.state<ScrollableState>(
       find
@@ -367,7 +381,7 @@ void main() {
           .first,
     );
     final before = scrollable.position.pixels;
-    await tester.tap(find.text('回到第一条'));
+    await tester.tap(find.text('回到顶部'));
     await tester.pumpAndSettle();
     expect(scrollable.position.pixels, lessThan(before));
     expect(find.text('评论'), findsWidgets);
@@ -453,6 +467,99 @@ void main() {
     await container.read(playbackCoordinatorProvider).clearQueue();
     await tester.pumpAndSettle();
     expect(find.text('移动端曲目'), findsNothing);
+  });
+
+  testWidgets('播放队列多 P 视频点击标题展开分 P，点击分 P 行播放', (tester) async {
+    final container = await _pumpShell(
+      tester,
+      const Size(1280, 800),
+      queue: [
+        _multiPageItem('multi:1', '多P视频', 1),
+        _multiPageItem('multi:2', '多P视频', 2),
+        _item('other', '其它曲目'),
+      ],
+    );
+    final coordinator = container.read(playbackCoordinatorProvider);
+
+    // 先切到其它曲目，确认点击多 P 视频标题只展开、不改变当前播放。
+    await coordinator.playAt(2);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('播放队列'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(QueuePanelBody),
+        matching: find.text('多P视频'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.currentItem?.id, 'other');
+    expect(find.text('P1 · 第一P'), findsOneWidget);
+    expect(find.text('P2 · 第二P'), findsOneWidget);
+
+    // 展开后点击具体分 P 行播放对应分 P。
+    await tester.tap(find.text('P1 · 第一P'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(coordinator.state.currentItem?.id, 'multi:1');
+
+    await tester.tap(find.text('P2 · 第二P'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(coordinator.state.currentItem?.id, 'multi:2');
+
+    // 再次点击标题收起分 P 列表。
+    await tester.tap(
+      find.descendant(
+        of: find.byType(QueuePanelBody),
+        matching: find.text('多P视频'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('P2 · 第二P'), findsNothing);
+  });
+
+  testWidgets('移动端播放页多 P 区块点击标题展开分 P，点击分 P 行播放', (tester) async {
+    final container = await _pumpShell(
+      tester,
+      const Size(400, 800),
+      queue: [
+        _multiPageItem('multi:1', '多P视频', 1),
+        _multiPageItem('multi:2', '多P视频', 2),
+      ],
+    );
+    final coordinator = container.read(playbackCoordinatorProvider);
+    await coordinator.playAt(1);
+    await tester.pumpAndSettle();
+
+    // 暂停后打开全屏播放页，避免播放动画影响测试。
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多P视频'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('P1 · 第一P'), findsOneWidget);
+    expect(find.text('P2 · 第二P'), findsNothing);
+
+    // 点击标题展开分 P 列表，不改变当前播放的 P2。
+    await tester.tap(find.text('P1 · 第一P'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.currentItem?.id, 'multi:2');
+    expect(find.text('P1 · 第一P'), findsNWidgets(2));
+    expect(find.text('P2 · 第二P'), findsOneWidget);
+
+    // 点击展开的分 P 行播放对应分 P。
+    await tester.tap(find.text('P1 · 第一P').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(coordinator.state.currentItem?.id, 'multi:1');
   });
 
   testWidgets('播放队列只有一首时也可以清空', (tester) async {
