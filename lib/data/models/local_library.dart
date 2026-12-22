@@ -16,6 +16,7 @@ class StoredTrack {
     this.favoriteFolderId,
     this.pageNo,
     this.pageCount,
+    this.pageTitle,
   });
 
   final String id;
@@ -37,6 +38,9 @@ class StoredTrack {
   /// 多 P 视频的分 P 总数；单 P 或未知为 null。缓存聚合进度展示用。
   final int? pageCount;
 
+  /// 多 P 视频的分 P 标题；单 P 或未知为 null。
+  final String? pageTitle;
+
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
   Duration get duration => Duration(milliseconds: durationMs);
@@ -49,6 +53,7 @@ class StoredTrack {
     int? favoriteFolderId,
     Object? pageNo = _unset,
     Object? pageCount = _unset,
+    Object? pageTitle = _unset,
   }) {
     return StoredTrack(
       id: id,
@@ -65,6 +70,9 @@ class StoredTrack {
       pageCount: identical(pageCount, _unset)
           ? this.pageCount
           : pageCount as int?,
+      pageTitle: identical(pageTitle, _unset)
+          ? this.pageTitle
+          : pageTitle as String?,
     );
   }
 
@@ -83,6 +91,7 @@ class StoredTrack {
     'favoriteFolderId': favoriteFolderId,
     'pageNo': pageNo,
     'pageCount': pageCount,
+    'pageTitle': pageTitle,
   };
 
   static StoredTrack? fromJson(dynamic json) {
@@ -106,6 +115,9 @@ class StoredTrack {
           : null,
       pageNo: json['pageNo'] is int ? json['pageNo'] as int : null,
       pageCount: json['pageCount'] is int ? json['pageCount'] as int : null,
+      pageTitle: json['pageTitle'] is String
+          ? json['pageTitle'] as String
+          : null,
     );
   }
 }

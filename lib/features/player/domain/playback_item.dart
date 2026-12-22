@@ -119,6 +119,7 @@ class PlaybackItem {
       favoriteFolderId: favoriteFolderId ?? track.favoriteFolderId,
       pageNo: track.pageNo,
       pageCount: track.pageCount,
+      pageTitle: track.pageTitle,
     );
   }
 
@@ -159,6 +160,9 @@ class PlaybackItem {
       if (pageCount == null && pageInfo == null) return this;
     }
     final videoKey = bvid.isNotEmpty ? bvid : 'av$aid';
+    // 多 P 视频补全详情时，用分 P 自身时长替换整片总时长（否则系统媒体
+    // 卡片会显示整个视频的长度）。
+    final pageDuration = pageInfo?.durationSeconds ?? 0;
     return PlaybackItem(
       id: '$videoKey:$resolvedCid',
       title: title,
@@ -168,7 +172,7 @@ class PlaybackItem {
       bvid: bvid,
       aid: aid,
       cid: resolvedCid,
-      duration: duration,
+      duration: pageDuration > 0 ? Duration(seconds: pageDuration) : duration,
       localPath: localPath,
       favoriteFolderId: favoriteFolderId,
       pageNo: pageInfo?.page ?? pageNo,
@@ -192,6 +196,7 @@ class PlaybackItem {
       favoriteFolderId: favoriteFolderId,
       pageNo: pageNo,
       pageCount: pageCount,
+      pageTitle: pageTitle,
     );
   }
 }
