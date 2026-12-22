@@ -174,7 +174,7 @@ class SettingsPage extends ConsumerWidget {
                   ),
                 ),
                 subtitle: Text(
-                  '开启的收藏夹会作为歌单显示在主界面，关闭后隐藏。',
+                  '开启的收藏夹会显示在主界面，关闭后隐藏。',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -535,8 +535,7 @@ class SettingsPage extends ConsumerWidget {
             child: Text(
               'Musplay 使用 Flutter 与 Dart 独立实现。\n\n'
               '产品功能与设计思路参考了 wood3n/biu'
-              '（https://github.com/wood3n/biu），该项目采用 '
-              'PolyForm Noncommercial License 1.0.0。\n\n'
+              '（https://github.com/wood3n/biu），该项目采用'              'PolyForm Noncommercial License 1.0.0。\n\n'
               'Musplay 不复制、不包含 Biu 的源代码或受版权保护的素材，'
               '仅作为产品与设计灵感的致谢参考。\n\n'
               'Musplay 是独立的非官方第三方应用，与 Bilibili 无关联，'

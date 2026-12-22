@@ -11,7 +11,7 @@ final localLibraryRepositoryProvider = Provider<LocalLibraryRepository>(
 
 /// 本地曲库状态：最近播放。
 ///
-/// Bilibili 收藏夹即歌单，离线音频由收藏夹缓存管理。
+/// Bilibili 收藏夹内容管理，离线音频由收藏夹缓存管理。
 class LocalLibraryState {
   const LocalLibraryState({this.recent = const []});
 

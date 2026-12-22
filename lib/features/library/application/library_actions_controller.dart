@@ -33,7 +33,7 @@ class PlaybackItemBundle {
   final PlaybackItem item;
 }
 
-/// 曲库行为统一入口：解析视频、播放 / 入队、收藏、歌单与缓存。
+/// 曲库行为统一入口：解析视频、播放 / 入队、收藏与缓存。
 class LibraryActions {
   LibraryActions(this._ref);
 

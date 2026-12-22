@@ -17,7 +17,7 @@ enum AppDestination {
     route: '/favorites',
     icon: Icons.bookmark_border_rounded,
     selectedIcon: Icons.bookmark_rounded,
-    summary: 'Bilibili 收藏夹（即歌单）',
+    summary: 'Bilibili 收藏夹内容浏览与播放',
     primary: true,
   ),
   history(

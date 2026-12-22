@@ -31,8 +31,8 @@
 - 实现主题模式设置（跟随系统 / 浅色 / 深色），通过 `SharedPreferences` 持久化。
 - 实现响应式外壳：
   - 桌面端（宽度 ≥ 840）：侧边栏 + 内容区 + 底部播放栏。
-  - 移动端（宽度 < 840）：内容区 + 底部 `NavigationBar`（首页、搜索、收藏、歌单、设置）。
-- 使用 GoRouter `StatefulShellRoute.indexedStack` 建立 7 个导航目标（首页、搜索、收藏夹、历史、歌单、下载、设置），导航定义集中于 `AppDestination`。
+  - 移动端（宽度 < 840）：内容区 + 底部 `NavigationBar`（搜索、收藏夹、历史、设置）。
+- 使用 GoRouter `StatefulShellRoute.indexedStack` 建立 4 个导航目标（搜索、收藏夹、历史、设置），导航定义集中于 `AppDestination`。
 - 首页：项目概览、阶段进度、模块入口；设置页：主题切换、版本信息、开源许可页、致谢与声明。
 - 其余模块为明确的阶段说明页，不含虚假功能或无效按钮。
 - 桌面窗口标题与默认尺寸更新为 `Musplay` / `1280x800`；Android 应用名更新为 `Musplay`。
@@ -143,7 +143,7 @@
 ### 已完成内容
 
 - 用户内容 API：收藏夹列表 / 分页内容、加入收藏夹、Bilibili 观看历史游标分页、UP 主空间投稿（WBI 签名，`UserContentApi` / `UserContentRepository`）；`BilibiliApiClient` 新增表单 POST 支持并自动附带 Cookie 与 `bili_jct` CSRF。
-- 本地曲库：`StoredTrack` / `LocalPlaylist` / `RecentPlay` 模型、`LibraryStore`（SharedPreferences JSON，测试未注入时回退内存）、`LocalLibraryRepository`、`LocalLibraryController`（歌单 CRUD、曲目增删、本地收藏、最近播放记录去重与清空、本地音乐管理）。
+- 本地曲库：`StoredTrack` / `LocalPlaylist` / `RecentPlay` 模型、`LibraryStore`（SharedPreferences JSON，测试未注入时回退内存）、`LocalLibraryRepository`、`LocalLibraryController`（曲目增删、本地收藏、最近播放记录去重与清空、本地音乐管理）。
 - 下载管理：`DownloadTask` 模型、`DownloadController`（任务队列、Dio 流式下载、`Range` 断点续传、进度节流更新、暂停 / 继续 / 重试 / 删除、完成后登记本地音乐）；下载目录使用 `path_provider` 的应用支持目录。
 - 本地音频播放：`PlaybackItem` 支持 `localPath` / JSON 快照转换，`resolvePlaybackStream` 对本地文件直接返回 `AudioStream.local`；播放协调器通过 `onTrackStarted` 记录最近播放。
 - 本地导入：`file_selector` 选择音频文件并复制到应用私有目录，加入本地音乐。
@@ -156,7 +156,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `flutter analyze` | `No issues found!` |
-| `flutter test` | 全部通过（新增收藏 / 收藏夹 / 历史 API 解析与请求参数、本地曲库持久化、下载命名、下载任务文件写入与本地登记、本地歌单 / 收藏夹 / 下载页面测试） |
+| `flutter test` | 全部通过（新增收藏 / 收藏夹 / 历史 API 解析与请求参数、本地曲库持久化、下载命名、下载任务文件写入与本地登记、收藏夹 / 下载页面测试） |
 | 新增测试文件 | `test/data/services/user_content_api_test.dart`、`test/features/playlist/local_library_controller_test.dart`、`test/features/download/download_naming_test.dart`、`test/features/download/download_controller_test.dart`、`test/features/library/library_pages_test.dart` |
 
 ## 阶段 5：平台适配（已完成）

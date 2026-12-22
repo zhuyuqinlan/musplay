@@ -18,7 +18,7 @@ import '../../library/application/library_actions_controller.dart';
 import '../../library/presentation/library_widgets.dart';
 import '../application/favorites_controller.dart';
 
-/// 收藏夹页：Bilibili 收藏夹（即歌单，只展示设置中开启的收藏夹）。
+/// 收藏夹页：只展示设置中开启的 Bilibili 收藏夹。
 class FavoritesPage extends ConsumerWidget {
   const FavoritesPage({super.key});
 
@@ -26,7 +26,7 @@ class FavoritesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return PageScaffold(
       title: '收藏夹',
-      subtitle: 'Bilibili 收藏夹 · 即歌单',
+      subtitle: 'Bilibili 收藏夹内容浏览与播放',
       trailing: IconButton(
         tooltip: '刷新',
         onPressed: () => ref.invalidate(favoritesControllerProvider),

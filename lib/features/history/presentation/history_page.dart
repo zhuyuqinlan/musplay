@@ -127,8 +127,8 @@ class _RecentHistoryView extends ConsumerWidget {
                 coverUrl: track.coverUrl,
                 title: track.title,
                 subtitle:
-                    '${track.author.isEmpty ? '未知 UP 主' : track.author}'
-                    '${track.isLocal ? ' · 本地' : ''} · ${_formatPlayedAt(item.playedAtMs)}',
+                    '${track.author.isEmpty ? '未知UP主' : track.author}'
+                    '${track.isLocal ? '（本地） · ' : ''}${_formatPlayedAt(item.playedAtMs)}',
                 onTap: () async {
                   await actions.playStoredTracks([
                     for (final entry in recent) entry.track,
@@ -252,7 +252,7 @@ class _HistoryTile extends ConsumerWidget {
     final actions = ref.read(libraryActionsProvider);
     final routeId = item.bvid.isNotEmpty ? item.bvid : 'av${item.aid}';
     final progress = item.progressSeconds > 0
-        ? ' · 看到 ${_formatSeconds(item.progressSeconds)}'
+        ? '（看到${_formatSeconds(item.progressSeconds)}）'
         : '';
     return LibraryListTile(
       coverUrl: item.coverUrl,

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/storage/preferences.dart';
 
-/// 控制哪些 Bilibili 收藏夹在主界面展示（即“歌单”）。
+/// 控制哪些 Bilibili 收藏夹在主界面展示。
 class FavoriteVisibilityController extends Notifier<Set<int>> {
   @override
   Set<int> build() {
