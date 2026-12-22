@@ -377,7 +377,7 @@ void main() {
       online.container.read(cacheControllerProvider).single.status,
       CacheStatus.completed,
     );
-    expect(find.byTooltip('已缓存 · 离线播放'), findsOneWidget);
+    expect(find.byTooltip('已缓存'), findsOneWidget);
     final cachedPath = online.container
         .read(cacheControllerProvider)
         .single
@@ -413,7 +413,7 @@ void main() {
     );
     expect(find.text('当前无网络，正在显示本地缓存的收藏夹内容'), findsOneWidget);
     expect(find.text('收藏的视频'), findsOneWidget);
-    expect(find.byTooltip('已缓存 · 离线播放'), findsOneWidget);
+    expect(find.byTooltip('已缓存'), findsOneWidget);
 
     // 点击已缓存歌曲直接播放本地文件，不触发详情 / 播放地址请求。
     final beforePlay = offlineAdapter.requests.length;

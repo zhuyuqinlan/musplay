@@ -667,14 +667,8 @@ class _CacheButton extends ConsumerWidget {
       );
     }
     if (current == null && localAudio) {
-      return IconButton(
+      return _CachedBadgeButton(
         tooltip: '已缓存 · 离线播放',
-        onPressed: () async {
-          await ref
-              .read(libraryActionsProvider)
-              .playFavoriteVideo(video, favoriteFolderId: folderId);
-        },
-        icon: Icon(Icons.offline_pin_rounded, color: colorScheme.primary),
       );
     }
     if (isMultiPage && current!.status == CacheStatus.completed) {
@@ -723,17 +717,9 @@ class _CacheButton extends ConsumerWidget {
     switch (current!.status) {
       case CacheStatus.completed:
         final tooltip = isMultiPage
-            ? '已缓存全部 ${summary.total} 个分 P · 离线播放'
-            : '已缓存 · 离线播放';
-        return IconButton(
-          tooltip: tooltip,
-          onPressed: () async {
-            await ref
-                .read(libraryActionsProvider)
-                .playFavoriteVideo(video, favoriteFolderId: folderId);
-          },
-          icon: Icon(Icons.offline_pin_rounded, color: colorScheme.primary),
-        );
+            ? '已缓存全部 ${summary.total} 个分 P'
+            : '已缓存';
+        return _CachedBadgeButton(tooltip: tooltip);
       case CacheStatus.queued:
       case CacheStatus.caching:
         final tooltip = isMultiPage
@@ -780,6 +766,84 @@ class _CacheButton extends ConsumerWidget {
         .read(libraryActionsProvider)
         .cacheFavoriteVideo(video, favoriteFolderId: folderId);
   }
+}
+
+/// 已缓存状态的按钮：点击不播放，只在按钮上方短暂浮出「已缓存」提示。
+class _CachedBadgeButton extends StatefulWidget {
+  const _CachedBadgeButton({required this.tooltip});
+
+  final String tooltip;
+
+  @override
+  State<_CachedBadgeButton> createState() => _CachedBadgeButtonState();
+}
+
+class _CachedBadgeButtonState extends State<_CachedBadgeButton> {
+  final OverlayEntryController _tipController = OverlayEntryController();
+
+  @override
+  void dispose() {
+    _tipController.dispose();
+    super.dispose();
+  }
+
+  void _flashTip(BuildContext context) {
+    _tipController.remove();
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final box = context.findRenderObject()! as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero);
+    final entry = OverlayEntry(
+      builder: (context) {
+        final theme = Theme.of(context);
+        return Positioned(
+          left: topLeft.dx + box.size.width / 2,
+          top: topLeft.dy - 34,
+          child: IgnorePointer(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.inverseSurface,
+                borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+              ),
+              child: Text(
+                widget.tooltip,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onInverseSurface,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    overlay.insert(entry);
+    _tipController.entry = entry;
+    // 1.5 秒后自动消失；再次点击则重新计时。
+    Future.delayed(const Duration(milliseconds: 1500), _tipController.remove);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: widget.tooltip,
+      onPressed: () => _flashTip(context),
+      icon: Icon(Icons.offline_pin_rounded, color: colorScheme.primary),
+    );
+  }
+}
+
+/// 简单持有 OverlayEntry 以便移除的小工具。
+class OverlayEntryController {
+  OverlayEntry? entry;
+
+  void remove() {
+    if (entry == null) return;
+    if (entry!.mounted) entry!.remove();
+    entry = null;
+  }
+
+  void dispose() => remove();
 }
 
 CacheTask? _cacheTaskForVideo(List<CacheTask> tasks, FavoriteVideo video) {

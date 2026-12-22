@@ -413,6 +413,16 @@ class SettingsPage extends ConsumerWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                  if (cachedCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '占用 ${_formatCacheSize(ref.read(cacheControllerProvider.notifier).totalCachedBytes())}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Text(
                     '播放收藏夹歌曲时会自动缓存音频。清理会删除全部离线音频文件，不会影响收藏夹列表、缩略图与设置。',
@@ -488,11 +498,16 @@ class SettingsPage extends ConsumerWidget {
   }
 
   Future<void> _confirmClearCache(BuildContext context, WidgetRef ref) async {
+    final sizeText = _formatCacheSize(
+      ref.read(cacheControllerProvider.notifier).totalCachedBytes(),
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清理所有缓存？'),
-        content: const Text('将删除全部已缓存的离线音频文件，收藏夹列表不会被清除。'),
+        content: Text(
+          '将删除全部已缓存的离线音频文件（共 $sizeText），收藏夹列表不会被清除。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -542,4 +557,16 @@ class SettingsPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 缓存体积格式化：小于 1 MB 显示 KB，小于 1 GB 显示 MB，否则 GB。
+String _formatCacheSize(int bytes) {
+  if (bytes <= 0) return '0 B';
+  if (bytes < 1024) return '$bytes B';
+  final kb = bytes / 1024;
+  if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
+  final mb = kb / 1024;
+  if (mb < 1024) return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
+  final gb = mb / 1024;
+  return '${gb.toStringAsFixed(gb < 10 ? 2 : 1)} GB';
 }

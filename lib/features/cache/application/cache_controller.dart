@@ -396,6 +396,28 @@ class CacheController extends Notifier<List<CacheTask>> {
     }
   }
 
+  /// 统计已缓存音频的总字节数：优先用任务记录的 receivedBytes，
+  /// 记录缺失时回退到实际文件大小，供设置页展示缓存体积。
+  int totalCachedBytes() {
+    var total = 0;
+    for (final task in state) {
+      if (task.status != CacheStatus.completed) continue;
+      if (task.receivedBytes > 0) {
+        total += task.receivedBytes;
+        continue;
+      }
+      final path = task.localPath;
+      if (path == null || path.isEmpty) continue;
+      try {
+        final file = File(path);
+        if (file.existsSync()) total += file.lengthSync();
+      } catch (_) {
+        // 单个文件统计失败不影响整体
+      }
+    }
+    return total;
+  }
+
   /// 清理全部缓存：取消进行中的任务并删除缓存文件与记录。
   Future<void> clearAll() async {
     final tasks = [...state];

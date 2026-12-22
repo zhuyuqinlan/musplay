@@ -118,6 +118,7 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
   final ScrollController _scrollController = ScrollController();
   bool _showBackToFirst = false;
   bool _loadCheckScheduled = false;
+  OverlayEntry? _backToFirstOverlay;
 
   @override
   void initState() {
@@ -131,6 +132,18 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _attachParentScroll();
+    // 页面可能在面板构建前就已滚过阈值（如切收藏夹），补一次初始同步。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.embedded) return;
+      final position = _parentPosition;
+      final show = position != null &&
+          position.hasContentDimensions &&
+          position.pixels > 120;
+      if (show != _showBackToFirst) {
+        setState(() => _showBackToFirst = show);
+        _syncBackToFirstOverlay(show);
+      }
+    });
   }
 
   void _attachParentScroll() {
@@ -151,6 +164,7 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
         _scrollController.removeListener(_onScroll);
         _attachParentScroll();
       } else {
+        _removeBackToFirstOverlay();
         _parentPosition?.removeListener(_onScroll);
         _parentPosition = null;
         _scrollController.addListener(_onScroll);
@@ -158,6 +172,7 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     }
     if (oldWidget.aid != widget.aid) {
       _showBackToFirst = false;
+      _removeBackToFirstOverlay();
       if (!widget.embedded && _scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -167,6 +182,7 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
 
   @override
   void dispose() {
+    _removeBackToFirstOverlay();
     _parentPosition?.removeListener(_onScroll);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -175,6 +191,36 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
 
   /// 嵌入模式监听页面外层滚动视图；非嵌入模式监听内部滚动控制器。
   ScrollPosition? _parentPosition;
+
+  /// 嵌入模式下用根 Overlay 悬浮「回到第一条」，使其常驻视口右下角，
+  /// 不随页面内容滚动；非嵌入模式仍在面板内部的 Stack 中悬浮。
+  void _syncBackToFirstOverlay(bool show) {
+    if (!widget.embedded) return;
+    if (!show) {
+      _removeBackToFirstOverlay();
+      return;
+    }
+    if (_backToFirstOverlay != null) return;
+    _backToFirstOverlay = OverlayEntry(
+      builder: (context) {
+        final safeArea = MediaQuery.paddingOf(context);
+        return Positioned(
+          right: AppTokens.space3 + safeArea.right,
+          bottom: AppTokens.space3 + safeArea.bottom,
+          child: _BackToFirstButton(onPressed: _scrollToFirst),
+        );
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Overlay.of(context, rootOverlay: true).insert(_backToFirstOverlay!);
+    });
+  }
+
+  void _removeBackToFirstOverlay() {
+    _backToFirstOverlay?.remove();
+    _backToFirstOverlay = null;
+  }
 
   void _onScroll() {
     _maybeLoadMore();
@@ -185,6 +231,7 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     final shouldShow = position.pixels > 120;
     if (shouldShow != _showBackToFirst && mounted) {
       setState(() => _showBackToFirst = shouldShow);
+      _syncBackToFirstOverlay(shouldShow);
     }
   }
 
@@ -256,7 +303,9 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
     final position = widget.embedded
         ? _parentPosition
         : (_scrollController.hasClients ? _scrollController.position : null);
+    // 嵌入模式由 Overlay 常驻悬浮；此处仅用于非嵌入模式内部 Stack。
     final showBackToFirst =
+        !widget.embedded &&
         _showBackToFirst &&
         position != null &&
         position.hasContentDimensions &&
@@ -356,23 +405,13 @@ class _VideoCommentsPanelState extends ConsumerState<VideoCommentsPanel> {
       } else {
         body = const SizedBox.shrink();
       }
-      return Stack(
+      return Column(
         key: _headerKey,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              header,
-              const SizedBox(height: AppTokens.space2),
-              body,
-            ],
-          ),
-          if (showBackToFirst)
-            Positioned(
-              right: AppTokens.space3,
-              bottom: AppTokens.space2,
-              child: _BackToFirstButton(onPressed: _scrollToFirst),
-            ),
+          header,
+          const SizedBox(height: AppTokens.space2),
+          body,
         ],
       );
     }
