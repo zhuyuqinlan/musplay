@@ -4,7 +4,7 @@ class AppConstants {
 
   static const String appName = 'Musplay';
   static const String applicationId = 'com.zhuyuqinlan.musplay';
-  static const String appVersion = '1.1.5';
+  static const String appVersion = '1.1.6';
   static const String appDescription = '跨平台 Bilibili 音频播放器';
   static const String copyrightHolder = 'zhuyuqinlan';
   static const String copyrightYear = '2026';

@@ -44,9 +44,9 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 ### 关键约定
 
 - **Widget 库是 `package:material_ui/material_ui.dart`，不要 import `package:flutter/material.dart`**（项目依赖官方 `material_ui` 包替代 Flutter 自带 Material）。
-- **状态管理**：`flutter_riverpod` 3.x，优先 `NotifierProvider` / `AsyncNotifierProvider`。页面状态放 `features/<name>/application`，全局服务通过 Provider 注入。Widget 不写业务逻辑，只监听状态并发送意图；副作用由 Notifier / Repository / `LibraryActions` 发起。
+- **状态管理**：`flutter_riverpod` 3.x，优先 `NotifierProvider` / `AsyncNotifierProvider`。页面状态放 `features/<name>/application`，全局服务通过 Provider 注入。Widget 不写业务逻辑，只监听状态并发送意图；副作用由 Notifier / Repository / `LibraryActions` 发起。**Provider 错误重试必须使用 `appProviderRetry`（`core/network/provider_retry.dart`）**：Riverpod 3 默认 `defaultRetry` 对网络异常重试 10 次（期间一直是 loading 不显示失败页），`appProviderRetry` 对网络异常直接返回 null 立即进入 `AsyncError`。`LibraryActions` 返回失败 `ActionResult` 会自动弹提示。
 - **导航**：启动默认进入搜索页；桌面侧边栏与移动端底部导航只有 4 个目标（搜索、收藏夹、历史、设置），没有首页 Tab。断点为 840px（`core/utils/breakpoints.dart`）。
-- **网络层不依赖 Riverpod**：`BilibiliApiClient` 是纯 Dart，签名 / Cookie / 错误映射独立可单测；`-101`/`-658` → 登录过期，`-352` 刷新 WBI 密钥重试一次，`-412/-799/-509` 风控，`-403/-689` 权限。写接口用 `postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF。
+- **网络层不依赖 Riverpod**：`BilibiliApiClient` 是纯 Dart，签名 / Cookie / 错误映射独立可单测；`createBilibiliDio` 与 `BilibiliApiClient` 统一 10 秒超时（`kHttpRequestTimeout`），断网/超时映射为 `BilibiliOfflineException`（`BilibiliNetworkException` 子类），经 `reportNetworkOffline`（`core/utils/network_toast.dart` 的 `NetworkFailureNotifier`，3 秒节流）通过全局 `rootScaffoldMessengerKey` 弹 SnackBar；`-101`/`-658` → 登录过期，`-352` 刷新 WBI 密钥重试一次，`-412/-799/-509` 风控，`-403/-689` 权限。写接口用 `postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF。
 - **登录**：仅支持扫码登录（桌面弹窗、移动端 `/login` 页）；`AuthRepository` 的成功登录态会本地缓存，断网回退本地登录态。
 - **播放器**：`PlaybackCoordinator`（`features/player/application`）是纯 Dart 协调器，队列 / 循环 / 随机 / 失败重试全部由它控制；默认使用接口返回的最佳音质（不提供音质切换）。`JustAudioEngine` 实现统一 `AudioEngine` 接口。每次只加载单个 `AudioSource.uri`（带 `Referer`/`User-Agent`），不使用 `StreamAudioSource`（media_kit 不支持）或引擎层播放列表。桌面 libmpv 初始化与 `AudioService.init` 在 `main()` 中，全部运行在主 isolate（`audio_service_mpris` 要求）。
 - **桌面与平台适配**：`main()` 仅在 Linux / Windows 初始化 `DesktopIntegration`（窗口尺寸 / 位置记忆、系统托盘、关闭到托盘），并注册桌面全局快捷键（初始为空）；Android 通过 `audio_service` 前台服务与 `audio_session` 处理后台播放、媒体按键与音频焦点。
@@ -54,8 +54,8 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 
 ### 数据存储
 
-- SharedPreferences：主题（`settings.theme_mode`）、设置、全局快捷键、最近播放、缓存任务元数据、播放队列 / 断点进度（`core/storage/preferences.dart`、`core/storage/library_store.dart`）。
-- 收藏夹缓存：统一应用数据目录（`core/storage/app_paths.dart`）下的 `favorites.json` + `favorites/<收藏夹ID>/`（`cover_*` / `thumb_*` / `audio_*`），由 `FavoritesCacheRepository` 与 `CacheController` 维护；只存相对路径引用。设置页「清理所有缓存」只删音频文件与任务记录。
+- SharedPreferences：主题（`settings.theme_mode`）、设置、全局快捷键、缓存任务元数据、播放队列 / 断点进度（`core/storage/preferences.dart`、`core/storage/library_store.dart`）。历史页只展示 Bilibili 历史，不保存本地播放历史。
+- 收藏夹缓存：统一应用数据目录（`core/storage/app_paths.dart`）下的 `favorites.json` + `favorites/<收藏夹ID>/`（`cover_*` / `thumb_*` / `audio_*`），由 `FavoritesCacheRepository` 与 `CacheController` 维护；只存相对路径引用。设置页「清理所有缓存」删除音频、任务记录、`favorites.json` 收藏夹列表快照与缩略图。
 - Bilibili Cookie / `refresh_token`：`SecureKeyValueStore`（`flutter_secure_storage`），测试与降级用 `MemoryKeyValueStore`（`core/storage/secure_store.dart`）。
 
 ## 测试
@@ -64,7 +64,7 @@ features (UI + 页面状态) → data/repositories → data/services → core + 
 - 播放器测试用 `FakeAudioEngine`（`test/helpers/fake_audio_engine.dart`）与 `createTestPlaybackCoordinator`（`test/helpers/test_playback.dart`）；全局快捷键测试用 `FakeGlobalHotkeyRegistrar`（`test/helpers/fake_global_hotkey_registrar.dart`）。
 - 桌面 / 移动响应式测试通过 `tester.view.physicalSize` 改窗口尺寸（断点 840px）。
 - 平台插件（真实音频、MPRIS、SMTC、Android 前台服务、系统托盘 / 窗口管理器）不在单测覆盖，需真机 / 桌面环境验证。
-- 缓存测试通过 Fake Dio 适配器与临时目录覆盖断点续传与文件写入；最近播放与收藏夹测试使用 `SharedPreferences.setMockInitialValues` 或临时目录。
+- 缓存测试通过 Fake Dio 适配器与临时目录覆盖断点续传与文件写入；收藏夹测试使用 `SharedPreferences.setMockInitialValues` 或临时目录。
 
 ## 设计系统
 

@@ -12,173 +12,24 @@ import '../../auth/application/auth_controller.dart';
 import '../../auth/presentation/login_page.dart';
 import '../../library/application/library_actions_controller.dart';
 import '../../library/presentation/library_widgets.dart';
-import '../../playlist/application/local_library_controller.dart';
 import '../application/history_controller.dart';
 
-/// 历史页：本地最近播放与 Bilibili 观看历史。
-class HistoryPage extends ConsumerStatefulWidget {
+/// 历史页：只展示 Bilibili 观看历史，不在本地记录播放历史。
+class HistoryPage extends ConsumerWidget {
   const HistoryPage({super.key});
 
   @override
-  ConsumerState<HistoryPage> createState() => _HistoryPageState();
-}
-
-class _HistoryPageState extends ConsumerState<HistoryPage> {
-  int _tab = 0;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return PageScaffold(
       title: '历史',
-      subtitle: '本地最近播放与 Bilibili 观看历史',
+      subtitle: 'Bilibili 观看历史',
       trailing: IconButton(
         tooltip: '刷新',
-        onPressed: () {
-          if (_tab == 0) {
-            // 本地记录为同步状态，无需刷新
-          } else {
-            ref.read(historyControllerProvider.notifier).refresh();
-          }
-        },
+        onPressed: () => ref.read(historyControllerProvider.notifier).refresh(),
         icon: const Icon(Icons.refresh_rounded),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SegmentedButton<int>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: 0,
-                  icon: Icon(Icons.history_rounded, size: 18),
-                  label: Text('最近播放'),
-                ),
-                ButtonSegment(
-                  value: 1,
-                  icon: Icon(Icons.public_rounded, size: 18),
-                  label: Text('Bilibili 历史'),
-                ),
-              ],
-              selected: {_tab},
-              onSelectionChanged: (selection) =>
-                  setState(() => _tab = selection.first),
-            ),
-          ),
-          const SizedBox(height: AppTokens.space4),
-          Expanded(
-            child: _tab == 0
-                ? const _RecentHistoryView()
-                : const _BilibiliHistoryView(),
-          ),
-        ],
-      ),
+      child: const _BilibiliHistoryView(),
     );
-  }
-}
-
-class _RecentHistoryView extends ConsumerWidget {
-  const _RecentHistoryView();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final library = ref.watch(localLibraryControllerProvider);
-    final recent = library.recent;
-    if (recent.isEmpty) {
-      return const EmptyStateView(
-        icon: Icons.history_toggle_off_rounded,
-        title: '还没有最近播放',
-        message: '播放任意视频或本地音乐后，会自动记录在这里。',
-      );
-    }
-    final actions = ref.read(libraryActionsProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: AppTokens.space2,
-          runSpacing: AppTokens.space2,
-          children: [
-            FilledButton.tonalIcon(
-              onPressed: () async {
-                await actions.playStoredTracks([
-                  for (final item in recent) item.track,
-                ]);
-              },
-              icon: const Icon(Icons.play_arrow_rounded, size: 18),
-              label: const Text('播放全部'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => _clearRecent(context, ref),
-              icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-              label: const Text('清空记录'),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppTokens.space2),
-        Expanded(
-          child: ListView.builder(
-            itemCount: recent.length,
-            itemBuilder: (context, index) {
-              final item = recent[index];
-              final track = item.track;
-              return LibraryListTile(
-                coverUrl: track.coverUrl,
-                title: track.title,
-                subtitle:
-                    '${track.author.isEmpty ? '未知UP主' : track.author}'
-                    '${track.isLocal ? '（本地） · ' : ''}${_formatPlayedAt(item.playedAtMs)}',
-                onTap: () async {
-                  await actions.playStoredTracks([
-                    for (final entry in recent) entry.track,
-                  ], startIndex: index);
-                },
-                trailing: PopupMenuButton<String>(
-                  tooltip: '更多操作',
-                  icon: const Icon(Icons.more_vert_rounded),
-                  onSelected: (value) async {
-                    if (value == 'next') {
-                      await actions.enqueueStoredTrack(track, playNext: true);
-                      return;
-                    }
-                    if (value == 'queue') {
-                      await actions.enqueueStoredTrack(track);
-                    }
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'next', child: Text('下一首播放')),
-                    PopupMenuItem(value: 'queue', child: Text('加入队列')),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _clearRecent(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清空最近播放？'),
-        content: const Text('将清除本机保存的最近播放记录。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    await ref.read(localLibraryControllerProvider.notifier).clearRecent();
   }
 }
 
@@ -195,6 +46,15 @@ class _BilibiliHistoryView extends ConsumerWidget {
         onRetry: () => ref.read(authControllerProvider.notifier).refresh(),
       ),
       data: (auth) {
+        if (auth is AuthExpired) {
+          return EmptyStateView(
+            icon: Icons.lock_clock_outlined,
+            title: '登录已过期',
+            message: 'Bilibili 登录状态已失效，请重新扫码登录后查看历史记录。',
+            actionLabel: '重新登录',
+            onAction: () => openLogin(context),
+          );
+        }
         if (auth is! AuthLoggedIn) {
           return EmptyStateView(
             icon: Icons.history_rounded,
@@ -327,7 +187,7 @@ class _HistoryLoadMoreFooter extends StatelessWidget {
                 children: [
                   if (errorMessage != null) ...[
                     Text(
-                      '加载失败',
+                      errorMessage!,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.error,
                       ),

@@ -431,6 +431,10 @@ class _PageListBlockState extends State<_PageListBlock> {
     final colorScheme = theme.colorScheme;
     final pages = widget.pages;
     final first = pages.first;
+    final currentOffset = widget.currentIndex - widget.startIndex;
+    final currentPage = currentOffset >= 0 && currentOffset < pages.length
+        ? pages[currentOffset]
+        : first;
 
     return Container(
       decoration: BoxDecoration(
@@ -458,7 +462,7 @@ class _PageListBlockState extends State<_PageListBlock> {
                   children: [
                     Expanded(
                       child: Text(
-                        _pageRowLabel(first),
+                        _pageRowLabel(currentPage),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelLarge,

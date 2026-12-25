@@ -25,7 +25,7 @@ enum AppDestination {
     route: '/history',
     icon: Icons.history_rounded,
     selectedIcon: Icons.history_rounded,
-    summary: '最近播放与 Bilibili 观看历史',
+    summary: 'Bilibili 观看历史',
     primary: true,
   ),
   settings(

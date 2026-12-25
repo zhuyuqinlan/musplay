@@ -429,7 +429,16 @@ class _BilibiliFavoritesViewState
                 ),
                 const SizedBox(height: AppTokens.space2),
                 Expanded(
-                  child: state.items.isEmpty
+                  child: state.folderError != null
+                      ? ErrorStateView(
+                          message: state.folderError!,
+                          onRetry: () => ref
+                              .read(favoritesControllerProvider.notifier)
+                              .selectFolder(selectedFolder),
+                        )
+                      : state.loadingFolder && state.items.isEmpty
+                      ? const LoadingStateView(label: '正在加载收藏夹内容…')
+                      : state.items.isEmpty
                       ? const EmptyStateView(
                           icon: Icons.video_library_outlined,
                           title: '收藏夹是空的',
@@ -667,9 +676,7 @@ class _CacheButton extends ConsumerWidget {
       );
     }
     if (current == null && localAudio) {
-      return _CachedBadgeButton(
-        tooltip: '已缓存 · 离线播放',
-      );
+      return _CachedBadgeButton(tooltip: '已缓存 · 离线播放');
     }
     if (isMultiPage && current!.status == CacheStatus.completed) {
       // 多 P 部分缓存完成：显示已完成 / 总分 P 数的环形进度，
@@ -716,9 +723,7 @@ class _CacheButton extends ConsumerWidget {
     }
     switch (current!.status) {
       case CacheStatus.completed:
-        final tooltip = isMultiPage
-            ? '已缓存全部 ${summary.total} 个分 P'
-            : '已缓存';
+        final tooltip = isMultiPage ? '已缓存全部 ${summary.total} 个分 P' : '已缓存';
         return _CachedBadgeButton(tooltip: tooltip);
       case CacheStatus.queued:
       case CacheStatus.caching:

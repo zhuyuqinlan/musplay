@@ -22,7 +22,7 @@ import 'package:musplay/features/favorites/application/favorites_controller.dart
 import 'package:musplay/features/favorites/presentation/favorites_page.dart';
 import 'package:musplay/features/player/application/player_providers.dart';
 import 'package:musplay/features/player/domain/playback_item.dart';
-import 'package:musplay/features/playlist/application/local_library_controller.dart';
+import 'package:musplay/data/repositories/local_library_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_playback.dart';
@@ -799,5 +799,144 @@ void main() {
         .where((request) => request.uri.path.contains('playurl'))
         .length;
     expect(playUrlRequests, 0);
+  });
+
+  testWidgets('缓存整个收藏夹列表：断网显示全部收藏夹标签，切换无离线提示闪烁', (tester) async {
+    var online = true;
+    var delayFolder200 = false;
+    final folders = [
+      {'id': 100, 'title': '默认收藏夹', 'media_count': 1},
+      {'id': 200, 'title': '音乐收藏', 'media_count': 1},
+    ];
+    Map<String, dynamic> folderItems(int id, String title) => {
+      'info': {'title': id == 100 ? '默认收藏夹' : '音乐收藏'},
+      'has_more': false,
+      'medias': [
+        {
+          'aid': id * 10,
+          'bvid': 'BV$id',
+          'title': title,
+          'duration': 100,
+          'upper': {'mid': 1, 'name': 'UP 主'},
+        },
+      ],
+    };
+    final adapter = _FakeAdapter((options) {
+      if (options.uri.path == '/x/web-interface/nav') {
+        if (!online) {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        }
+        return _json({
+          'code': 0,
+          'data': {
+            'isLogin': true,
+            'mid': 42,
+            'uname': '测试用户',
+            'face': '',
+            'level_info': {'current_level': 5},
+            'wbi_img': {'img_url': _imgUrl, 'sub_url': _subUrl},
+          },
+        });
+      }
+      if (!online) {
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+        );
+      }
+      if (options.uri.path == '/x/v3/fav/folder/created/list-all') {
+        return _json({
+          'code': 0,
+          'data': {'list': folders},
+        });
+      }
+      if (options.uri.path == '/x/v3/fav/resource/list') {
+        final mediaId = options.uri.queryParameters['media_id'];
+        if (mediaId == '200' && delayFolder200) {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        }
+        return _json({
+          'code': 0,
+          'data': mediaId == '200'
+              ? folderItems(200, '音乐收藏的歌曲')
+              : folderItems(100, '默认收藏夹的歌曲'),
+        });
+      }
+      return _json({'code': -404, 'message': 'not found'});
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final secureStore = MemoryKeyValueStore();
+    await secureStore.write(
+      'bilibili.cookies',
+      jsonEncode([
+        {
+          'name': 'SESSDATA',
+          'value': 'sess',
+          'domain': 'bilibili.com',
+          'hostOnly': false,
+        },
+      ]),
+    );
+    final tempDir = Directory.systemTemp.createTempSync('musplay-fav-multi-');
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+    final storagePaths = AppStoragePaths(tempDir);
+
+    Future<_Fixtures> pump() => _pumpFavorites(
+      tester,
+      preferences: preferences,
+      secureStore: secureStore,
+      adapter: adapter,
+      storagePaths: storagePaths,
+    );
+
+    // 在线先浏览收藏夹 100（收藏夹 200 未缓存），用于后续测试未缓存页断网场景。
+    final first = await pump();
+    expect(find.text('默认收藏夹的歌曲'), findsOneWidget);
+    expect(find.text('音乐收藏 · 1'), findsOneWidget);
+    // 在线切换：切换过程中与完成后都不显示「当前无网络」提示。
+    delayFolder200 = true;
+    await tester.tap(find.text('音乐收藏 · 1'));
+    await tester.pump();
+    expect(find.text('当前无网络，正在显示本地缓存的收藏夹内容'), findsNothing);
+    expect(find.text('音乐收藏 · 1'), findsOneWidget);
+    expect(find.text('默认收藏夹 · 1'), findsOneWidget);
+    delayFolder200 = false;
+    await tester.pumpAndSettle();
+    expect(find.text('音乐收藏的歌曲'), findsOneWidget);
+    expect(find.text('当前无网络，正在显示本地缓存的收藏夹内容'), findsNothing);
+    first.container.dispose();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // 断网重开：显示所有收藏夹标签与离线提示，切换收藏夹展示本地缓存且不闪烁。
+    online = false;
+    final second = await pump();
+    expect(find.text('当前无网络，正在显示本地缓存的收藏夹内容'), findsOneWidget);
+    expect(find.text('默认收藏夹 · 1'), findsOneWidget);
+    expect(find.text('音乐收藏 · 1'), findsOneWidget);
+    expect(find.text('加载失败'), findsNothing);
+
+    await tester.tap(find.text('默认收藏夹 · 1'));
+    await tester.pump();
+    expect(find.text('默认收藏夹的歌曲'), findsOneWidget);
+    expect(find.text('当前无网络，正在显示本地缓存的收藏夹内容'), findsOneWidget);
+    expect(find.text('加载失败'), findsNothing);
+
+    await tester.tap(find.text('音乐收藏 · 1'));
+    await tester.pump();
+    expect(find.text('音乐收藏的歌曲'), findsOneWidget);
+    expect(find.text('当前无网络，正在显示本地缓存的收藏夹内容'), findsOneWidget);
+    await tester.pumpAndSettle();
+    second.container.dispose();
+    await tester.pump(const Duration(milliseconds: 100));
   });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/provider_retry.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/video_comment.dart';
@@ -113,4 +114,5 @@ class VideoCommentsController extends AsyncNotifier<VideoCommentsState> {
 final videoCommentsProvider = AsyncNotifierProvider.autoDispose
     .family<VideoCommentsController, VideoCommentsState, int>(
       VideoCommentsController.new,
+      retry: appProviderRetry,
     );

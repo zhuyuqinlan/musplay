@@ -1,13 +1,23 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/bilibili_exception.dart';
+import '../../../core/network/provider_retry.dart';
+import '../../../core/utils/network_toast.dart';
+
 import '../../../data/data_providers.dart';
 import '../../../data/models/auth_state.dart';
 
 /// 全局登录状态控制器。
 class AuthController extends AsyncNotifier<AuthState> {
   @override
-  Future<AuthState> build() =>
-      ref.watch(authRepositoryProvider).restoreSession();
+  Future<AuthState> build() async {
+    try {
+      return await ref.watch(authRepositoryProvider).restoreSession();
+    } on BilibiliOfflineException catch (error) {
+      reportNetworkOffline(error);
+      rethrow;
+    }
+  }
 
   /// 重新校验本地登录态（登录成功后调用）。
   Future<void> refresh() async {
@@ -31,4 +41,5 @@ class AuthController extends AsyncNotifier<AuthState> {
 
 final authControllerProvider = AsyncNotifierProvider<AuthController, AuthState>(
   AuthController.new,
+  retry: appProviderRetry,
 );

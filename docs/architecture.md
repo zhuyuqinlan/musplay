@@ -41,7 +41,7 @@ core (网络、存储、常量、工具)  +  platform (平台 Adapter)
 ### core/
 
 - `core/constants`：应用常量。
-- `core/storage`：本地存储封装。`SettingsStore` 封装 `SharedPreferences` 中主题模式、关闭到托盘、隐藏收藏夹与全局快捷键等设置项；`LibraryStore` 保存最近播放与缓存任务元数据；主题模式状态由 `features/settings/application/theme_mode_controller.dart` 管理。
+- `core/storage`：本地存储封装。`SettingsStore` 封装 `SharedPreferences` 中主题模式、关闭到托盘、隐藏收藏夹与全局快捷键等设置项；`LibraryStore` 保存缓存任务元数据；主题模式状态由 `features/settings/application/theme_mode_controller.dart` 管理。
 - `core/utils`：响应式断点、`video_reference`（BV / AV / 链接解析）、`error_message`、`rsa_public_key`、`bundled_libmpv`。
 - `core/widgets`：通用组件（`PageScaffold`、加载 / 空 / 错误状态视图等）。
 - `core/network`：阶段 2 引入，封装 Dio 实例、Cookie、WBI 签名、统一响应与错误。
@@ -158,7 +158,7 @@ features/<feature>/
 | 数据 | 方案 | 阶段 |
 | --- | --- | --- |
 | 主题等轻量设置、播放进度记忆、播放队列 | `shared_preferences` | 阶段 1 / 阶段 3 / v1.0.0（已实现） |
-| 最近播放、音频缓存任务元数据 | SharedPreferences JSON（`core/storage/library_store.dart`） | 阶段 4（已实现） |
+| 音频缓存任务元数据 | SharedPreferences JSON（`core/storage/library_store.dart`） | 阶段 4（已实现） |
 | 收藏夹、歌曲列表、缩略图与音频引用 | `<应用支持目录>/favorites.json`（`FavoritesCacheRepository`） | 阶段 4（已实现） |
 | 收藏夹缩略图与离线音频文件 | `<应用支持目录>/favorites/<收藏夹ID>/`（`cover_*` / `thumb_*` / `audio_*`） | 阶段 4（已实现） |
 | Bilibili 登录 Cookie | `flutter_secure_storage` | 阶段 2（已实现） |
@@ -186,13 +186,12 @@ features/<feature>/
 - `data/services/video_api.dart`：搜索、视频详情与视频评论（`/x/v2/reply/main` 游标分页，`mode=3`，只读）。
 - `data/services/user_content_api.dart`：收藏夹列表（可按视频 `rid` 查询各收藏夹 `fav_state` 归属）与分页内容、加入 / 移出收藏夹（`/x/v3/fav/resource/deal`）、观看历史游标分页、UP 主空间投稿（WBI）；写接口通过 `BilibiliApiClient.postFormRawJson` 自动附带 Cookie 与 `bili_jct` CSRF 参数。
 - `data/repositories/user_content_repository.dart`：用户内容仓库，供功能层 provider 注入。
-- `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）与 `RecentPlay`；只保存视频引用，不保存会过期的 URL，缓存文件通过 `localPath` 直接播放。
+- `data/models/local_library.dart`：`StoredTrack`（本地曲目快照）；只保存视频引用，不保存会过期的 URL，缓存文件通过 `localPath` 直接播放。
 - `data/models/cache_task.dart`：`CacheTask` 与 `CacheStatus`。
 - `core/storage/app_paths.dart`：统一应用数据目录（`AppStoragePaths`），固定 `favorites.json` 与 `favorites/<收藏夹ID>/` 路径，避免文件散落。
-- `core/storage/library_store.dart`：基于 SharedPreferences 的最近播放 / 缓存任务列表存储；测试未注入 SharedPreferences 时回退为内存存储。
-- `data/repositories/local_library_repository.dart`：最近播放与缓存任务的编解码与持久化。
+- `core/storage/library_store.dart`：基于 SharedPreferences 的缓存任务列表存储；测试未注入 SharedPreferences 时回退为内存存储（并清理旧版遗留的 `library.recent`）。
+- `data/repositories/local_library_repository.dart`：缓存任务的编解码与持久化。
 - `data/repositories/favorites_cache_repository.dart`：用 `favorites.json` 保存收藏夹与已加载歌曲列表，缩略图 / 音频文件按收藏夹分目录存放，JSON 只记录相对路径引用；缺失缩略图后台并发下载；断网回退展示。
-- `features/playlist/application/local_library_controller.dart`：`LocalLibraryController` 同步读取、变更后异步持久化，管理最近播放。
 - `features/cache/application/cache_controller.dart`：缓存任务队列与状态机，支持播放收藏夹来源曲目时自动缓存（`onTrackStarted` → `autoCachePlayed`，仅 `favoriteFolderId` 非空时写入所属收藏夹目录，播完前落盘；搜索 / 历史 / 空间等非收藏夹曲目不缓存）、手动缓存、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务、清理全部音频缓存与按 bvid / aid 查找已缓存本地曲目。
 - `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、下一首播放、加入队列、加入收藏夹、收藏夹列表播放与缓存指定视频；播放时优先使用已缓存本地文件。视频详情页、收藏夹、历史、空间与搜索的播放入口均经由 `LibraryActions`。
 - 登录态与收藏夹离线：`AuthRepository` 在成功校验后缓存用户资料，断网时回退为本地登录态；`FavoritesController` 联网成功时写入 `favorites.json`，断网时回退展示列表、缩略图引用与已缓存音频。
@@ -201,11 +200,11 @@ features/<feature>/
 ### 功能页面
 
 - 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，只展示设置中开启的收藏夹）；播放歌曲时自动缓存音频到对应收藏夹文件夹（缩略图同样仅随收藏夹持久缓存；搜索、历史、空间等非收藏夹视频不缓存音频，仅供系统媒体控件显示的当前封面使用临时文件并自动清理），每首歌右侧保留缓存按钮（进度 / 重试 / 已缓存状态），支持点击歌曲以当前列表为队列从该曲目开始播放、「播放全部」加载完整收藏夹播放、立即播放、下一首播放、加入队列与二次确认后「移出收藏夹」（同步更新列表、收藏夹数量与本地快照）；收藏夹、歌曲列表与文件引用本地持久化到 `favorites.json`，断网时展示离线提示并可直接播放已缓存歌曲。
-- 历史页：「最近播放」（本地）与「Bilibili 历史」（需登录，游标分页），支持播放、加入队列。
+- 历史页：只展示「Bilibili 历史」（需登录，游标分页），支持播放、加入队列；不在本地记录播放历史。
 - UP 主空间页：`/space/:mid` 展示空间投稿，支持立即播放 / 下一首播放 / 加入队列；视频详情页点击 UP 主进入。
 - 视频详情页：加入收藏夹（仅列出设置中开启的收藏夹）与立即播放 / 下一首播放 / 加入队列操作；按视频查询收藏夹归属，已加入时按钮显示「已收藏」，弹窗中已包含该视频的收藏夹标记「已收藏」且禁用重复加入，其他收藏夹仍可继续添加；默认使用最佳音质，不提供音质切换、本地收藏；下载入口已移除，离线缓存统一在收藏夹中完成。
 - 设置页：登录后列出 Bilibili 收藏夹，可控制哪些收藏夹显示在主界面（`favoriteVisibilityProvider`，持久化隐藏的 media_id）；新增「离线缓存」分组与「清理所有缓存」按钮。
-- 播放器协调器通过 `onTrackStarted` 回调记录最近播放并触发自动缓存（仅收藏夹来源曲目实际缓存）。
+- 播放器协调器通过 `onTrackStarted` 回调触发自动缓存（仅收藏夹来源曲目实际缓存）。
 
 ## 阶段 5 平台适配（已实现）
 

@@ -540,6 +540,13 @@ class FavoritesCacheRepository {
       }
       final relative = asString(audioRefs[key]);
       if (_fileExists(relative)) return _paths.absolutePath(relative);
+      // 未指定具体分 P 时（如 cid=0），兼容多 P 按 `:cid...` 记录的音频引用。
+      final prefix = '$key:cid';
+      for (final entry in audioRefs.entries) {
+        if (entry.key.startsWith(prefix) && _fileExists(entry.value)) {
+          return _paths.absolutePath(entry.value);
+        }
+      }
     }
     if (cidKey != null) return null;
     final pages = raw['pages'];
@@ -751,6 +758,7 @@ class FavoritesCacheRepository {
     _generation++;
     _coverQueue.clear();
     _scheduledCovers.clear();
+    _coverFileCache.clear();
     try {
       final file = _paths.favoritesMetadataFile;
       if (file.existsSync()) await file.delete();
@@ -760,6 +768,8 @@ class FavoritesCacheRepository {
       if (directory.existsSync()) await directory.delete(recursive: true);
       if (!directory.existsSync()) await directory.create(recursive: true);
     } catch (_) {}
+    // 等待清理前已开始的缩略图下载收尾（其过期文件写入会因代次变化被丢弃）。
+    await waitForCovers();
   }
 
   void dispose() {

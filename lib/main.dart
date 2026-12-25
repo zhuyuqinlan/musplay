@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
 import 'core/network/network_providers.dart';
+import 'core/network/provider_retry.dart';
 import 'core/storage/app_paths.dart';
 import 'core/storage/preferences.dart';
 import 'core/utils/bundled_libmpv.dart';
@@ -58,6 +59,7 @@ Future<void> main() async {
   }
 
   final container = ProviderContainer(
+    retry: appProviderRetry,
     overrides: [
       sharedPreferencesProvider.overrideWithValue(preferences),
       appStoragePathsProvider.overrideWithValue(storagePaths),

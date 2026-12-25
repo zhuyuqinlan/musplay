@@ -220,9 +220,9 @@ void main() {
       secureStore: secureStore,
       dio: dio,
     );
-    await tester.tap(find.text('Bilibili 历史'));
     await tester.pumpAndSettle();
     expect(find.text('历史视频'), findsOneWidget);
+    expect(find.text('最近播放'), findsNothing);
   });
 
   testWidgets('收藏夹条目可移出当前收藏夹并同步本地快照', (tester) async {
@@ -817,47 +817,29 @@ void main() {
     expect(coordinator.state.currentItem?.title, '第二首');
   });
 
-  testWidgets('点击最近播放条目以当前列表为队列并从该条目开始播放', (tester) async {
-    final recent = [
-      {
-        'track': {
-          'id': 'a',
-          'title': '最近第一首',
-          'author': 'UP 主',
-          'coverUrl': '',
-          'bvid': 'BVa',
-          'aid': 1,
-          'cid': 2,
-          'durationMs': 60000,
+  testWidgets('历史页只展示 Bilibili 历史且清理旧版本地最近播放记录', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'library.recent': jsonEncode([
+        {
+          'track': {'id': 'a', 'title': '最近第一首'},
+          'playedAtMs': 1700000000000,
         },
-        'playedAtMs': 1700000000000,
-      },
-      {
-        'track': {
-          'id': 'b',
-          'title': '最近第二首',
-          'author': 'UP 主',
-          'coverUrl': '',
-          'bvid': 'BVb',
-          'aid': 3,
-          'cid': 4,
-          'durationMs': 70000,
-        },
-        'playedAtMs': 1699999990000,
-      },
-    ];
+      ]),
+    });
+    final preferences = await SharedPreferences.getInstance();
     final container = await _pumpPage(
       tester,
       const HistoryPage(),
-      initial: {'library.recent': jsonEncode(recent)},
+      preferences: preferences,
     );
-
-    await tester.tap(find.text('最近第二首'));
     await tester.pumpAndSettle();
 
-    final coordinator = container.read(playbackCoordinatorProvider);
-    expect(coordinator.state.queue.map((item) => item.id).toList(), ['a', 'b']);
-    expect(coordinator.state.currentItem?.id, 'b');
+    expect(find.text('最近播放'), findsNothing);
+    expect(find.text('最近第一首'), findsNothing);
+    container.read(libraryStoreProvider);
+    await tester.pump();
+    expect(preferences.getString('library.recent'), isNull);
+    expect(container.read(playbackCoordinatorProvider).state.queue, isEmpty);
   });
 
   testWidgets('收藏夹列表滚动到底部附近自动加载下一页', (tester) async {

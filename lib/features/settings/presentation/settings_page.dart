@@ -425,7 +425,7 @@ class SettingsPage extends ConsumerWidget {
                     ),
                   const SizedBox(height: 4),
                   Text(
-                    '播放收藏夹歌曲时会自动缓存音频。清理会删除全部离线音频文件，不会影响收藏夹列表、缩略图与设置。',
+                    '播放收藏夹歌曲时会自动缓存音频。清理会一并删除离线音频、收藏夹列表与缩略图缓存，不影响账号登录与应用设置。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                       height: 1.4,
@@ -505,9 +505,7 @@ class SettingsPage extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清理所有缓存？'),
-        content: Text(
-          '将删除全部已缓存的离线音频文件（共 $sizeText），收藏夹列表不会被清除。',
-        ),
+        content: Text('将删除全部已缓存的离线音频（共 $sizeText）、收藏夹列表缓存与缩略图，重新联网后会重新加载。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -535,7 +533,8 @@ class SettingsPage extends ConsumerWidget {
             child: Text(
               'Musplay 使用 Flutter 与 Dart 独立实现。\n\n'
               '产品功能与设计思路参考了 wood3n/biu'
-              '（https://github.com/wood3n/biu），该项目采用'              'PolyForm Noncommercial License 1.0.0。\n\n'
+              '（https://github.com/wood3n/biu），该项目采用'
+              'PolyForm Noncommercial License 1.0.0。\n\n'
               'Musplay 不复制、不包含 Biu 的源代码或受版权保护的素材，'
               '仅作为产品与设计灵感的致谢参考。\n\n'
               'Musplay 是独立的非官方第三方应用，与 Bilibili 无关联，'

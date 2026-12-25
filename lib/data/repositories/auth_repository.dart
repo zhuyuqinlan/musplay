@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../../core/network/bilibili_exception.dart';
@@ -23,6 +24,16 @@ class AuthRepository {
   ///
   /// 断网时回退到上次成功登录保存的用户资料，便于离线查看收藏夹缓存。
   Future<AuthState> restoreSession() async {
+    return _restoreSession().timeout(
+      const Duration(seconds: 10),
+      onTimeout: () => throw const BilibiliOfflineException(
+        BilibiliOfflineException.timeoutMessage,
+        isTimeout: true,
+      ),
+    );
+  }
+
+  Future<AuthState> _restoreSession() async {
     final cookieStore = api.cookieStore;
     await cookieStore.ensureLoaded();
     if (!cookieStore.hasSessionCookie) return const AuthLoggedOut();
@@ -34,6 +45,13 @@ class AuthRepository {
       final cached = await _readCachedUser();
       if (cached != null) return AuthLoggedIn(cached);
       rethrow;
+    } on TimeoutException {
+      final cached = await _readCachedUser();
+      if (cached != null) return AuthLoggedIn(cached);
+      throw const BilibiliOfflineException(
+        BilibiliOfflineException.timeoutMessage,
+        isTimeout: true,
+      );
     }
     final code = asInt(response['code']);
     final data = response['data'];

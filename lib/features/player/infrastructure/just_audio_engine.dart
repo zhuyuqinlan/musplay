@@ -11,7 +11,7 @@ import '../domain/audio_engine.dart';
 class JustAudioEngine implements AudioEngine {
   JustAudioEngine({
     AudioPlayer? player,
-    this.loadTimeout = const Duration(seconds: 8),
+    this.loadTimeout = const Duration(seconds: 10),
   }) : _player = player ?? AudioPlayer() {
     _subscriptions.addAll([
       _player.playbackEventStream.listen(_onPlaybackEvent, onError: _onError),

@@ -1,4 +1,4 @@
-/// 本地存储使用的曲目快照（播放列表、收藏、最近播放、本地音乐共用）。
+/// 本地存储使用的曲目快照（播放队列、离线音频缓存共用）。
 ///
 /// 不保存会过期的音频流地址，只保存视频引用；
 /// 本地文件通过 [localPath] 直接播放。
@@ -118,29 +118,6 @@ class StoredTrack {
       pageTitle: json['pageTitle'] is String
           ? json['pageTitle'] as String
           : null,
-    );
-  }
-}
-
-/// 最近播放记录。
-class RecentPlay {
-  const RecentPlay({required this.track, required this.playedAtMs});
-
-  final StoredTrack track;
-  final int playedAtMs;
-
-  Map<String, dynamic> toJson() => {
-    'track': track.toJson(),
-    'playedAtMs': playedAtMs,
-  };
-
-  static RecentPlay? fromJson(dynamic json) {
-    if (json is! Map) return null;
-    final track = StoredTrack.fromJson(json['track']);
-    if (track == null) return null;
-    return RecentPlay(
-      track: track,
-      playedAtMs: json['playedAtMs'] is int ? json['playedAtMs'] as int : 0,
     );
   }
 }

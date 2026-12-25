@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:musplay/core/network/bilibili_exception.dart';
+import 'package:musplay/core/utils/network_toast.dart';
 import 'package:musplay/data/models/audio_stream.dart';
 import 'package:musplay/features/player/application/playback_coordinator.dart';
 import 'package:musplay/features/player/domain/audio_engine.dart';
@@ -52,10 +54,7 @@ Future<void> _flush() async {
 
 class _HangingLoadAudioEngine extends FakeAudioEngine {
   @override
-  Future<void> load(
-    String url, {
-    Map<String, String> headers = const {},
-  }) {
+  Future<void> load(String url, {Map<String, String> headers = const {}}) {
     loadedUrls.add(url);
     loadedHeaders.add(Map<String, String>.from(headers));
     return Completer<void>().future;
@@ -628,6 +627,133 @@ void main() {
       expect(coordinator.state.queue, isEmpty);
       expect(coordinator.state.currentItem, isNull);
       expect(coordinator.state.status, PlayerStatus.idle);
+    });
+
+    test('音频流解析挂起超过 resolveStreamTimeout 会超时停止加载并报错', () async {
+      final reported = <BilibiliOfflineException>[];
+      final orig = reportNetworkOffline;
+      reportNetworkOffline = reported.add;
+      addTearDown(() => reportNetworkOffline = orig);
+
+      final offlineEngine = FakeAudioEngine();
+      final c = PlaybackCoordinator(
+        engine: offlineEngine,
+        resolveStreamTimeout: const Duration(milliseconds: 50),
+        resolveStream: (item, {forceRefresh = false}) =>
+            Completer<AudioStream?>().future,
+      );
+      addTearDown(c.dispose);
+
+      await c.playItem(_item('hang-resolve'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await _flush();
+
+      expect(c.state.status, PlayerStatus.error);
+      expect(c.state.isBuffering, isFalse);
+      expect(c.state.errorMessage, contains('超时'));
+      expect(reported, isNotEmpty);
+    });
+
+    test('播放中持续缓冲超过 bufferingTimeout 看门狗后停止转圈并报错', () async {
+      final bufferEngine = FakeAudioEngine();
+      final c = PlaybackCoordinator(
+        engine: bufferEngine,
+        bufferingTimeout: const Duration(milliseconds: 50),
+        resolveStream: (item, {forceRefresh = false}) async => _stream(
+          baseUrl: 'https://cdn.example/unreachable.m4s',
+          backups: const [],
+        ),
+      );
+      addTearDown(c.dispose);
+
+      await c.playItem(_item('buffering'));
+      // 模拟断网后底层播放器进入 buffering 且一直不恢复（每次轮询都发 buffering）。
+      bufferEngine.emit(
+        const AudioEngineState(
+          status: AudioEngineStatus.buffering,
+          playing: true,
+          duration: Duration(seconds: 100),
+        ),
+      );
+      await _flush();
+      expect(c.state.isBuffering, isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await _flush();
+      expect(c.state.status, PlayerStatus.error);
+      expect(c.state.isBuffering, isFalse);
+    });
+
+    test('延迟提交：播放本地 A 时点未缓存 B 失败不打断 A 且不切换状态', () async {
+      final engine = FakeAudioEngine();
+      final messages = <String>[];
+      final origMsg = reportActionMessage;
+      final origOffline = reportNetworkOffline;
+      reportActionMessage = messages.add;
+      reportNetworkOffline = (e) => messages.add(e.message);
+      addTearDown(() {
+        reportActionMessage = origMsg;
+        reportNetworkOffline = origOffline;
+      });
+
+      final c = PlaybackCoordinator(
+        engine: engine,
+        retryDelay: Duration.zero,
+        resolveStream: (item, {forceRefresh = false}) async {
+          if (item.id == 'b') {
+            throw const BilibiliOfflineException(
+              BilibiliOfflineException.offlineMessage,
+            );
+          }
+          return _stream(baseUrl: 'https://cdn.example/${item.id}.m4s');
+        },
+      );
+      addTearDown(c.dispose);
+
+      await c.playQueue([_item('a'), _item('c')], startIndex: 0);
+      await _flush();
+      await c.seek(const Duration(seconds: 30));
+      expect(c.state.currentItem?.id, 'a');
+      expect(c.state.status, PlayerStatus.playing);
+
+      await c.playItem(_item('b'));
+      await _flush();
+
+      expect(c.state.hasError, isFalse);
+      expect(c.state.currentItem?.id, 'a');
+      expect(c.state.queue.map((e) => e.id).toList(), ['a', 'c']);
+      expect(c.state.status, PlayerStatus.playing);
+      expect(engine.loadedUrls, isNot(contains('https://cdn.example/b.m4s')));
+      expect(messages, isNotEmpty);
+    });
+
+    test('延迟提交：B 解析成功后才切换 currentItem 为 B 并从头播放', () async {
+      final engine = FakeAudioEngine();
+      final resolveCompleter = Completer<void>();
+      final c = PlaybackCoordinator(
+        engine: engine,
+        retryDelay: Duration.zero,
+        resolveStream: (item, {forceRefresh = false}) async {
+          if (item.id == 'b') await resolveCompleter.future;
+          return _stream(baseUrl: 'https://cdn.example/${item.id}.m4s');
+        },
+      );
+      addTearDown(c.dispose);
+
+      await c.playItem(_item('a'));
+      await _flush();
+      expect(c.state.currentItem?.id, 'a');
+
+      final switching = c.playItem(_item('b'));
+      await _flush();
+      expect(c.state.currentItem?.id, 'a');
+
+      resolveCompleter.complete();
+      await switching;
+      await _flush();
+      expect(c.state.currentItem?.id, 'b');
+      expect(c.state.queue.map((e) => e.id).toList(), ['b']);
+      expect(c.state.status, PlayerStatus.playing);
     });
 
     test('播放列表为空时加入队列会直接开始播放', () async {

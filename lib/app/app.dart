@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/utils/network_toast.dart';
 import '../features/player/application/player_providers.dart';
 import '../features/settings/application/theme_mode_controller.dart';
 import 'router.dart';
@@ -21,14 +22,21 @@ class MusplayApp extends ConsumerWidget {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.space, control: true): () =>
             ref.read(playbackCoordinatorProvider).togglePlayPause(),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
-            () => ref.read(playbackCoordinatorProvider).previous(),
-        const SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
-            () => ref.read(playbackCoordinatorProvider).next(),
+        const SingleActivator(
+          LogicalKeyboardKey.arrowLeft,
+          control: true,
+        ): () =>
+            ref.read(playbackCoordinatorProvider).previous(),
+        const SingleActivator(
+          LogicalKeyboardKey.arrowRight,
+          control: true,
+        ): () =>
+            ref.read(playbackCoordinatorProvider).next(),
       },
       child: Focus(
         autofocus: true,
         child: MaterialApp.router(
+          scaffoldMessengerKey: rootScaffoldMessengerKey,
           title: AppConstants.appName,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),

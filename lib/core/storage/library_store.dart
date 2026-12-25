@@ -2,14 +2,15 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 最近播放 / 缓存任务元数据使用的 SharedPreferences JSON 存储。
+/// 缓存任务元数据使用的 SharedPreferences JSON 存储。
 class LibraryStore {
   LibraryStore(this._preferences);
 
   /// 内存回退实现：用于测试中未注入 SharedPreferences 的场景。
   LibraryStore.memory() : _preferences = null;
 
-  static const String recentKey = 'library.recent';
+  /// 旧版本本地「最近播放」存储键（已废弃，启动时清理）。
+  static const String legacyRecentKey = 'library.recent';
   static const String cacheTasksKey = 'library.cache_tasks';
 
   final SharedPreferences? _preferences;

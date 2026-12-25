@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/provider_retry.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/user_content.dart';
 
@@ -12,4 +13,4 @@ final spaceVideosProvider = FutureProvider.autoDispose
         );
       }
       return ref.read(userContentRepositoryProvider).getSpaceVideos(mid);
-    });
+    }, retry: appProviderRetry);

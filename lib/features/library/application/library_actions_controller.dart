@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/bilibili_exception.dart';
 import '../../../core/utils/error_message.dart';
+import '../../../core/utils/network_toast.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/local_library.dart';
 import '../../../data/models/user_content.dart';
@@ -39,6 +40,29 @@ class LibraryActions {
 
   final Ref _ref;
 
+  /// 单视频详情解析超时时间（与 HTTP 10 秒超时一致）。
+  static const Duration detailResolveTimeout = Duration(seconds: 10);
+
+  /// 多视频列表展开（点击列表项 / 播放全部）整体超时时间。
+  static const Duration listExpandTimeout = Duration(seconds: 15);
+
+  /// 统一包装操作结果：失败时弹出可读提示（节流防刷屏），调用方无需各自处理。
+  ActionResult _result(ActionResult result) {
+    if (result.isError) reportActionMessage(result.message);
+    return result;
+  }
+
+  Future<ActionResult> _runAction(Future<ActionResult> Function() body) async {
+    try {
+      return _result(await body());
+    } on BilibiliOfflineException catch (error) {
+      reportNetworkOffline(error);
+      return ActionResult.failure(error.message);
+    } catch (error) {
+      return _result(ActionResult.failure(errorMessageFor(error)));
+    }
+  }
+
   StoredTrack? _cachedTrack({String? bvid, int? aid, int? cid}) => _ref
       .read(cacheControllerProvider.notifier)
       .cachedTrackFor(bvid: bvid, aid: aid, cid: cid);
@@ -68,6 +92,13 @@ class LibraryActions {
         .getVideoDetail(
           bvid: bvid != null && bvid.isNotEmpty ? bvid : null,
           aid: aid != null && aid > 0 ? aid : null,
+        )
+        .timeout(
+          detailResolveTimeout,
+          onTimeout: () => throw const BilibiliOfflineException(
+            BilibiliOfflineException.timeoutMessage,
+            isTimeout: true,
+          ),
         );
     final item = playbackItemFromDetail(
       detail,
@@ -84,6 +115,10 @@ class LibraryActions {
     try {
       final coordinator = _ref.read(playbackCoordinatorProvider);
       await coordinator.playItem(item);
+      if (coordinator.lastPlaybackRolledBack) {
+        // 失败提示已由协调器弹出，此处返回静默成功避免二次弹窗。
+        return const ActionResult.success('');
+      }
       final error = coordinator.state.errorMessage;
       if (coordinator.state.hasError && error != null) {
         return ActionResult.failure(error);
@@ -100,7 +135,7 @@ class LibraryActions {
     int? page,
     int? cid,
     int? favoriteFolderId,
-  }) async {
+  }) => _runAction(() async {
     try {
       final bundle = await _resolve(
         bvid: bvid,
@@ -118,9 +153,15 @@ class LibraryActions {
         final startCid = bundle.item.cid;
         var startIndex = items.indexWhere((item) => item.cid == startCid);
         if (startIndex < 0) startIndex = 0;
-        await _ref
-            .read(playbackCoordinatorProvider)
-            .playQueue(items, startIndex: startIndex);
+        final coordinator = _ref.read(playbackCoordinatorProvider);
+        await coordinator.playQueue(items, startIndex: startIndex);
+        if (coordinator.lastPlaybackRolledBack) {
+          return const ActionResult.success('已切回正在播放的歌曲');
+        }
+        if (coordinator.state.hasError &&
+            coordinator.state.errorMessage != null) {
+          return ActionResult.failure(coordinator.state.errorMessage!);
+        }
         return ActionResult.success('正在播放 · ${bundle.detail.title}');
       }
       final cached = _cachedTrackForEntry(bvid: bvid, aid: aid, page: page);
@@ -132,6 +173,14 @@ class LibraryActions {
       return await _playItem(bundle.item, title: bundle.detail.title);
     } catch (error) {
       // 断网等解析失败时回退本地缓存离线播放。
+      if (error is BilibiliOfflineException) {
+        final local = _cachedLocalForVideo(bvid: bvid, aid: aid, cid: cid);
+        if (local != null) {
+          return playStoredTrack(
+            local.copyWith(favoriteFolderId: favoriteFolderId),
+          );
+        }
+      }
       final fallbackCid = cid;
       final localItem = _cachedTrackForEntry(
         bvid: bvid,
@@ -146,7 +195,7 @@ class LibraryActions {
       }
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   /// 播放已加载的视频详情与最佳音质（视频详情页入口）。
   ///
@@ -155,7 +204,7 @@ class LibraryActions {
     VideoDetailBundle bundle, {
     int? page,
     int? favoriteFolderId,
-  }) async {
+  }) => _runAction(() async {
     final detail = bundle.detail;
     final cached = _cachedTrackForEntry(
       bvid: detail.bvid,
@@ -174,12 +223,15 @@ class LibraryActions {
     if (startIndex < 0) startIndex = 0;
     final coordinator = _ref.read(playbackCoordinatorProvider);
     await coordinator.playQueue(items, startIndex: startIndex);
+    if (coordinator.lastPlaybackRolledBack) {
+      return const ActionResult.success('已切回正在播放的歌曲');
+    }
     final error = coordinator.state.errorMessage;
     if (coordinator.state.hasError && error != null) {
       return ActionResult.failure(error);
     }
     return ActionResult.success('正在播放 · ${detail.title}');
-  }
+  });
 
   /// 构造详情视频的完整队列项：多 P 视频展开为全部分 P。
   List<PlaybackItem> _detailQueueItems(
@@ -213,7 +265,7 @@ class LibraryActions {
     int? cid,
     int? favoriteFolderId,
     bool playNext = false,
-  }) async {
+  }) => _runAction(() async {
     try {
       // 先解析详情以判断分 P 数：多 P 视频整组入队（含已缓存的分 P）。
       final bundle = await _resolve(
@@ -259,7 +311,7 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   /// 将已加载的视频详情加入队列或设为下一首（视频详情页入口）。
   ///
@@ -269,7 +321,7 @@ class LibraryActions {
     int? page,
     int? favoriteFolderId,
     bool playNext = false,
-  }) async {
+  }) => _runAction(() async {
     final detail = bundle.detail;
     final cached = _cachedTrackForEntry(
       bvid: detail.bvid,
@@ -319,12 +371,22 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   String? _existingLocalAudio(String? path) {
     if (path == null || path.isEmpty) return null;
     final file = File(path);
     return file.existsSync() && file.lengthSync() > 0 ? path : null;
+  }
+
+  /// 查找某视频本地已缓存的音频（优先匹配指定 [cid]，未指定或指定分 P 未缓存时
+  /// 回退到任意已缓存分 P；不发起网络请求）。
+  StoredTrack? _cachedLocalForVideo({String? bvid, int? aid, int? cid}) {
+    final cache = _ref.read(cacheControllerProvider.notifier);
+    final exact = cache.cachedTrackFor(bvid: bvid, aid: aid, cid: cid);
+    if (exact != null) return exact;
+    // cid <= 0 或未命中指定分 P 时，只要该视频有任一分 P 缓存就直接可用。
+    return cache.cachedTrackFor(bvid: bvid, aid: aid);
   }
 
   /// 本地已有缓存音频时的播放项（不触发网络请求）。
@@ -333,7 +395,11 @@ class LibraryActions {
     required int favoriteFolderId,
     int? cid,
   }) {
-    final cached = _cachedTrack(bvid: video.bvid, aid: video.aid, cid: cid);
+    final cached = _cachedLocalForVideo(
+      bvid: video.bvid,
+      aid: video.aid,
+      cid: cid,
+    );
     final localPath =
         _existingLocalAudio(cached?.localPath) ??
         _existingLocalAudio(cid == null || cid <= 0 ? video.audioPath : null) ??
@@ -371,7 +437,20 @@ class LibraryActions {
     required int favoriteFolderId,
     int? cid,
   }) {
-    // playEntry 内部解析详情：多 P 整组展开，单 P 复用本地缓存捷径。
+    // 本地已有缓存音频时优先直接离线播放，不请求详情/列表接口。
+    final localItem = _localFavoriteItem(
+      video,
+      favoriteFolderId: favoriteFolderId,
+      cid: cid,
+    );
+    if (localItem != null) {
+      return _runAction(
+        () => _playItem(
+          localItem,
+          title: video.title.isEmpty ? '未命名视频' : video.title,
+        ),
+      );
+    }
     return playEntry(
       bvid: video.bvid,
       aid: video.aid,
@@ -388,12 +467,44 @@ class LibraryActions {
     List<FavoriteVideo> videos, {
     required int favoriteFolderId,
     int startIndex = 0,
-  }) async {
+  }) => _runAction(() async {
     if (videos.isEmpty) {
       return const ActionResult.failure('收藏夹是空的');
     }
     try {
       final sourceIndex = startIndex.clamp(0, videos.length - 1);
+      final targetVideo = videos[sourceIndex];
+      final targetLocal = _localFavoriteItem(
+        targetVideo,
+        favoriteFolderId: favoriteFolderId,
+      );
+      if (targetLocal != null) {
+        // 目标曲目本地已缓存：直接立即离线播放，不请求详情或列表接口；
+        // 同时把当前列表中其它已有本地缓存的歌曲排在后面，保证连续播放。
+        final queueItems = <PlaybackItem>[];
+        for (var i = 0; i < videos.length; i++) {
+          queueItems.add(
+            _localFavoriteItem(videos[i], favoriteFolderId: favoriteFolderId) ??
+                PlaybackItem.fromFavoriteVideo(
+                  videos[i],
+                  favoriteFolderId: favoriteFolderId,
+                ),
+          );
+        }
+        final coordinator = _ref.read(playbackCoordinatorProvider);
+        await coordinator.playQueue(queueItems, startIndex: sourceIndex);
+        if (coordinator.lastPlaybackRolledBack) {
+          return const ActionResult.success('已切回正在播放的歌曲');
+        }
+        if (coordinator.state.hasError &&
+            coordinator.state.errorMessage != null) {
+          return ActionResult.failure(coordinator.state.errorMessage!);
+        }
+        final title = targetVideo.title;
+        return ActionResult.success(
+          '正在离线播放 · ${title.isEmpty ? '未命名视频' : title}',
+        );
+      }
       final expanded = await _expandFavoriteVideos(
         videos,
         favoriteFolderId: favoriteFolderId,
@@ -402,23 +513,31 @@ class LibraryActions {
       // 多 P 视频会展开成多个队列项，必须按来源视频的起始位置定位，
       // 不能直接拿收藏夹列表下标当作展开后的队列下标。
       final target = expanded.videoStarts[sourceIndex];
-      await _ref
-          .read(playbackCoordinatorProvider)
-          .playQueue(items, startIndex: target);
+      final coordinator = _ref.read(playbackCoordinatorProvider);
+      await coordinator.playQueue(items, startIndex: target);
+      if (coordinator.lastPlaybackRolledBack) {
+        // 失败提示已由协调器弹出，此处返回静默成功避免二次弹窗。
+        return const ActionResult.success('');
+      }
+      final error = coordinator.state.errorMessage;
+      if (coordinator.state.hasError && error != null) {
+        return ActionResult.failure(error);
+      }
       final title = videos[sourceIndex].title;
       return ActionResult.success('正在播放 · ${title.isEmpty ? '未命名视频' : title}');
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
-  Future<ActionResult> playStoredTrack(StoredTrack track) =>
-      _playItem(PlaybackItem.fromStoredTrack(track), title: track.title);
+  Future<ActionResult> playStoredTrack(StoredTrack track) => _runAction(
+    () => _playItem(PlaybackItem.fromStoredTrack(track), title: track.title),
+  );
 
   Future<ActionResult> enqueueStoredTrack(
     StoredTrack track, {
     bool playNext = false,
-  }) async {
+  }) => _runAction(() async {
     try {
       final added = await _ref
           .read(playbackCoordinatorProvider)
@@ -429,12 +548,12 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   Future<ActionResult> playStoredTracks(
     List<StoredTrack> tracks, {
     int startIndex = 0,
-  }) async {
+  }) => _runAction(() async {
     if (tracks.isEmpty) {
       return const ActionResult.failure('列表为空');
     }
@@ -449,7 +568,7 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   Future<ActionResult> enqueueStoredTracks(List<StoredTrack> tracks) async {
     if (tracks.isEmpty) {
@@ -482,9 +601,36 @@ class LibraryActions {
     String? folderTitle,
     String? startBvid,
     int? startAid,
-  }) async {
+  }) => _runAction(() async {
     try {
-      final videos = await _favoriteVideosForFolder(mediaId);
+      List<FavoriteVideo> videos;
+      try {
+        videos = await _favoriteVideosForFolder(mediaId);
+      } on BilibiliOfflineException {
+        // 断网拉取完整收藏夹失败：回退本地快照，仅播放已缓存到本地的歌曲。
+        videos =
+            _ref
+                .read(favoritesCacheRepositoryProvider)
+                .load()
+                ?.pages[mediaId]
+                ?.items ??
+            const <FavoriteVideo>[];
+        final localItems = <PlaybackItem>[];
+        for (final video in videos) {
+          final item = _localFavoriteItem(video, favoriteFolderId: mediaId);
+          if (item != null) localItems.add(item);
+        }
+        if (localItems.isEmpty) {
+          return const ActionResult.failure('当前无网络连接，该收藏夹暂无已缓存的歌曲可离线播放');
+        }
+        final coordinator = _ref.read(playbackCoordinatorProvider);
+        await coordinator.playQueue(localItems, startIndex: 0);
+        if (coordinator.state.hasError &&
+            coordinator.state.errorMessage != null) {
+          return ActionResult.failure(coordinator.state.errorMessage!);
+        }
+        return ActionResult.success('正在离线播放 ${localItems.length} 首已缓存歌曲');
+      }
       if (videos.isEmpty) {
         return const ActionResult.failure('收藏夹是空的');
       }
@@ -517,6 +663,10 @@ class LibraryActions {
 
       final coordinator = _ref.read(playbackCoordinatorProvider);
       await coordinator.playQueue(items, startIndex: startIndex);
+      if (coordinator.lastPlaybackRolledBack) {
+        // 失败提示已由协调器弹出，此处返回静默成功避免二次弹窗。
+        return const ActionResult.success('');
+      }
       final error = coordinator.state.errorMessage;
       if (coordinator.state.hasError && error != null) {
         return ActionResult.failure(error);
@@ -529,7 +679,7 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   /// 把收藏夹条目解析为完整队列项；多 P 视频展开为全部分 P。
   ///
@@ -543,10 +693,25 @@ class LibraryActions {
     List<FavoriteVideo> videos, {
     required int favoriteFolderId,
   }) async {
+    return _expandFavoriteVideosBody(videos, favoriteFolderId).timeout(
+      listExpandTimeout,
+      onTimeout: () => throw const BilibiliOfflineException(
+        BilibiliOfflineException.timeoutMessage,
+        isTimeout: true,
+      ),
+    );
+  }
+
+  Future<({List<PlaybackItem> items, List<int> videoStarts, int expandedCount})>
+  _expandFavoriteVideosBody(
+    List<FavoriteVideo> videos,
+    int favoriteFolderId,
+  ) async {
     final repository = _ref.read(videoRepositoryProvider);
     final items = <PlaybackItem>[];
     final videoStarts = <int>[];
     var expandedCount = 0;
+    var offlineDetected = false;
     for (final video in videos) {
       videoStarts.add(items.length);
       // 断网 / 离线优先：全部分 P 都已缓存时直接用本地文件。
@@ -558,12 +723,33 @@ class LibraryActions {
         items.add(fullyCached);
         continue;
       }
+      if (offlineDetected) {
+        items.add(
+          _localFavoriteItem(video, favoriteFolderId: favoriteFolderId) ??
+              PlaybackItem.fromFavoriteVideo(
+                video,
+                favoriteFolderId: favoriteFolderId,
+              ),
+        );
+        continue;
+      }
       VideoDetail? detail;
       try {
         detail = await repository.getVideoDetail(
           bvid: video.bvid.isNotEmpty ? video.bvid : null,
           aid: video.aid > 0 ? video.aid : null,
         );
+      } on BilibiliOfflineException {
+        // 断网 / 超时立即终止后续详情请求（后续视频不再串行等超时）。
+        offlineDetected = true;
+        items.add(
+          _localFavoriteItem(video, favoriteFolderId: favoriteFolderId) ??
+              PlaybackItem.fromFavoriteVideo(
+                video,
+                favoriteFolderId: favoriteFolderId,
+              ),
+        );
+        continue;
       } catch (_) {
         detail = null;
       }
@@ -662,7 +848,7 @@ class LibraryActions {
     }
   }
 
-  /// 把视频条目解析为最近播放 / 本地快照（不播放）。
+  /// 把视频条目解析为本地曲目快照（不播放）。
   Future<StoredTrack> resolveTrack({
     String? bvid,
     int? aid,
@@ -685,7 +871,7 @@ class LibraryActions {
     required int aid,
     required int mediaId,
     String? folderTitle,
-  }) async {
+  }) => _runAction(() async {
     try {
       await _ref
           .read(userContentRepositoryProvider)
@@ -698,7 +884,7 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   /// 缓存指定视频的默认最佳音质，完成后可在收藏夹断网播放。
   ///
@@ -707,7 +893,7 @@ class LibraryActions {
     String? bvid,
     int? aid,
     int? favoriteFolderId,
-  }) async {
+  }) => _runAction(() async {
     if (favoriteFolderId == null) {
       return const ActionResult.failure('仅支持缓存收藏夹中的视频');
     }
@@ -766,7 +952,7 @@ class LibraryActions {
     } catch (error) {
       return ActionResult.failure(errorMessageFor(error));
     }
-  }
+  });
 
   Future<ActionResult> cacheFavoriteVideo(
     FavoriteVideo video, {

@@ -544,16 +544,16 @@ void main() {
     await tester.tap(find.text('多P视频'));
     await tester.pumpAndSettle();
 
-    expect(find.text('P1 · 第一P'), findsOneWidget);
-    expect(find.text('P2 · 第二P'), findsNothing);
+    expect(find.text('P2 · 第二P'), findsOneWidget);
+    expect(find.text('P1 · 第一P'), findsNothing);
 
     // 点击标题展开分 P 列表，不改变当前播放的 P2。
-    await tester.tap(find.text('P1 · 第一P'));
+    await tester.tap(find.text('P2 · 第二P'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(coordinator.state.currentItem?.id, 'multi:2');
-    expect(find.text('P1 · 第一P'), findsNWidgets(2));
-    expect(find.text('P2 · 第二P'), findsOneWidget);
+    expect(find.text('P1 · 第一P'), findsOneWidget);
+    expect(find.text('P2 · 第二P'), findsNWidgets(2));
 
     // 点击展开的分 P 行播放对应分 P。
     await tester.tap(find.text('P1 · 第一P').last);

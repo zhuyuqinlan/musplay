@@ -13,8 +13,9 @@ import '../../../data/models/audio_stream.dart';
 import '../../../data/models/cache_task.dart';
 import '../../../data/models/local_library.dart';
 import '../../../data/models/user_content.dart';
+import '../../../data/repositories/local_library_repository.dart';
 import '../../player/domain/playback_item.dart';
-import '../../playlist/application/local_library_controller.dart';
+import '../../favorites/application/favorites_controller.dart';
 import 'cache_naming.dart';
 
 /// 收藏夹音频缓存控制器：排队、进度、暂停 / 继续、重试、删除与清理全部。
@@ -418,7 +419,8 @@ class CacheController extends Notifier<List<CacheTask>> {
     return total;
   }
 
-  /// 清理全部缓存：取消进行中的任务并删除缓存文件与记录。
+  /// 清理全部缓存：取消进行中的任务，删除歌曲音频、缓存任务记录、
+  /// 收藏夹列表快照与缩略图。
   Future<void> clearAll() async {
     final tasks = [...state];
     final futures = _running.values.toList();
@@ -447,31 +449,14 @@ class CacheController extends Notifier<List<CacheTask>> {
         // 忽略删除失败
       }
     }
-    // 删除收藏夹目录下全部自动缓存音频，保留 JSON、缩略图与收藏夹列表。
+    // 一并清理收藏夹列表快照（favorites.json）、缩略图与全部收藏夹缓存文件。
     try {
-      final favoritesDirectory = ref
-          .read(appStoragePathsProvider)
-          .favoritesDirectory;
-      if (favoritesDirectory.existsSync()) {
-        for (final folder in favoritesDirectory.listSync()) {
-          if (folder is! Directory) continue;
-          for (final entity in folder.listSync()) {
-            if (entity is! File) continue;
-            final name = entity.uri.pathSegments.isEmpty
-                ? ''
-                : entity.uri.pathSegments.last;
-            if (!name.startsWith('audio_')) continue;
-            try {
-              await entity.delete();
-            } catch (_) {
-              // 忽略单个文件删除失败
-            }
-          }
-        }
-      }
+      await ref.read(favoritesCacheRepositoryProvider).clear();
     } catch (_) {
-      // 目录不可用时忽略
+      // 收藏夹缓存目录不可用时不影响音频清理结果
     }
+    ref.invalidate(favoritesControllerProvider);
+    ref.invalidate(favoriteFoldersProvider);
   }
 
   AudioStream? _selectStream(List<AudioStream> streams, CacheTask task) {

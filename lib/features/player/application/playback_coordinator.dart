@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import '../../../core/network/bilibili_exception.dart';
+import '../../../core/utils/network_toast.dart';
 import '../../../data/models/audio_stream.dart';
 import '../domain/audio_engine.dart';
 import '../domain/playback_item.dart';
@@ -24,6 +26,8 @@ class PlaybackCoordinator {
     this.engineInitError,
     this.onTrackStarted,
     this.loadTimeout = const Duration(seconds: 10),
+    this.bufferingTimeout = const Duration(seconds: 10),
+    this.resolveStreamTimeout = const Duration(seconds: 10),
     this.retryDelay = const Duration(milliseconds: 600),
     this.maxLoadAttempts = 3,
     this.maxRecoveryAttempts = 3,
@@ -45,6 +49,12 @@ class PlaybackCoordinator {
   /// 单次音频流加载超时时间，避免网络卡死时一直停留在加载中。
   final Duration loadTimeout;
 
+  /// 播放中缓冲超时时间：断网或弱网导致长时间停留在 buffering 时判定失败并恢复/报错。
+  final Duration bufferingTimeout;
+
+  /// 解析音频流（含详情 cid 补全、WBI、playurl 请求）的整体超时时间。
+  final Duration resolveStreamTimeout;
+
   /// 自动重试的基础退避时长（第 n 次重试等待 n * retryDelay）。
   final Duration retryDelay;
 
@@ -55,6 +65,7 @@ class PlaybackCoordinator {
   final int maxRecoveryAttempts;
   final Random _random;
   late final StreamSubscription<AudioEngineState> _engineSub;
+  Timer? _bufferingWatchdog;
   final StreamController<PlayerState> _stateController =
       StreamController<PlayerState>.broadcast();
 
@@ -152,17 +163,189 @@ class PlaybackCoordinator {
   /// 用单个曲目替换队列并立即播放。
   Future<void> playItem(PlaybackItem item) => playQueue([item]);
 
-  /// 用一组曲目替换队列并从 [startIndex] 开始播放。
+  /// 最近一次切换失败时保留下来的当前曲目：失败原因（非空表示未切换成功）。
+  String? lastSwitchFailureMessage;
+
+  /// 兼容旧调用方字段：true 表示本次请求失败但仍保留了原曲目。
+  bool get lastPlaybackRolledBack => lastSwitchFailureMessage != null;
+
+  /// 用一组曲目替换队列并从 [startIndex] 开始播放（延迟提交：加载成功后才切过去）。
   Future<void> playQueue(List<PlaybackItem> items, {int startIndex = 0}) async {
     if (items.isEmpty) return;
-    _items
-      ..clear()
-      ..addAll(items);
-    _currentIndex = startIndex.clamp(0, _items.length - 1);
-    _consecutiveFailures = 0;
-    _rebuildOrder();
-    await _persistQueue();
-    await _loadCurrent();
+    final targetIndex = startIndex.clamp(0, items.length - 1);
+    await _switchTrack(
+      targetItem: items[targetIndex],
+      commit: () {
+        _items
+          ..clear()
+          ..addAll(items);
+        _currentIndex = targetIndex;
+        _rebuildOrder();
+      },
+    );
+  }
+
+  /// 切换曲目到 [targetItem]（先解析 / 缓冲新曲，确认可播后才切换 `currentItem` 与状态）。
+  ///
+  /// 主流音乐播放器逻辑：
+  /// - 音频流解析阶段：旧曲保持播放/显示，`currentItem` 不变；解析失败直接报错并保留旧曲。
+  /// - 引擎加载阶段：加载成功后立即提交新队列与索引并播放；
+  ///   加载失败时恢复原曲目（本地原曲直接本地恢复），返回原播放状态。
+  Future<void> _switchTrack({
+    required PlaybackItem targetItem,
+    required void Function() commit,
+  }) async {
+    lastSwitchFailureMessage = null;
+    // 若队列尚无曲目（首次播放），或当前处于空闲/错误态（没有正在播的歌可保留），直接正常加载流程。
+    final previousItem = currentItem;
+    final hasActivePlayback =
+        _status == PlayerStatus.playing ||
+        _status == PlayerStatus.paused ||
+        _status == PlayerStatus.buffering ||
+        _status == PlayerStatus.loading;
+    if (previousItem == null || !hasActivePlayback || engineInitError != null) {
+      commit();
+      _consecutiveFailures = 0;
+      _rebuildOrder();
+      await _persistQueue();
+      await _loadCurrent();
+      return;
+    }
+
+    final generation = ++_loadGeneration;
+    // 记录切歌前原曲进度（旧曲若继续播则取最新进度）。
+    final resumePosition = _position;
+    final wasPlaying =
+        _status == PlayerStatus.playing ||
+        (_status == PlayerStatus.buffering && engine.state.playing);
+
+    // 阶段 1：只解析音频流，不碰引擎、不改 currentItem、不改队列、不改播放状态。
+    AudioStream? stream;
+    Object? lastError;
+    try {
+      final future = resolveStream(targetItem, forceRefresh: false);
+      stream = resolveStreamTimeout > Duration.zero
+          ? await future.timeout(
+              resolveStreamTimeout,
+              onTimeout: () => throw const BilibiliOfflineException(
+                '音频地址解析超时（10秒），请检查网络后重试',
+                isTimeout: true,
+              ),
+            )
+          : await future;
+    } catch (error) {
+      lastError = error;
+    }
+    if (generation != _loadGeneration || _disposed) return;
+    if (stream != null && stream.candidates.isEmpty) stream = null;
+
+    // 解析阶段失败：旧曲完全未被打断，直接提示失败原因并结束。
+    if (stream == null) {
+      final msg = _friendlyError(lastError);
+      lastSwitchFailureMessage = msg;
+      if (lastError is BilibiliNetworkException) {
+        reportNetworkOffline(
+          lastError is BilibiliOfflineException
+              ? lastError
+              : const BilibiliOfflineException(
+                  BilibiliOfflineException.offlineMessage,
+                ),
+        );
+      } else {
+        reportActionMessage(msg);
+      }
+      return;
+    }
+
+    // 阶段 2：引擎加载新流。不提前修改 _currentIndex，UI 仍显示旧曲直到加载成功。
+    _loading = true;
+    _cancelBufferingWatchdog();
+    try {
+      final loaded = await _tryCandidates(
+        stream,
+        generation: generation,
+        autoPlay: true,
+        onError: (error) => lastError = error,
+      );
+      if (generation != _loadGeneration || _disposed) return;
+      _loading = false;
+      if (loaded) {
+        // 缓冲成功，正式切换当前曲目、队列与索引。
+        commit();
+        _consecutiveFailures = 0;
+        _errorMessage = null;
+        _position = Duration.zero;
+        _buffered = engine.state.buffered;
+        _duration = engine.state.duration > Duration.zero
+            ? engine.state.duration
+            : targetItem.duration;
+        _status = engine.state.status == AudioEngineStatus.ready
+            ? PlayerStatus.playing
+            : PlayerStatus.buffering;
+        onTrackStarted?.call(targetItem);
+        if (_status == PlayerStatus.buffering) {
+          _armBufferingWatchdog(generation);
+        }
+        await _persistQueue();
+        _emit();
+        return;
+      }
+    } finally {
+      if (generation == _loadGeneration) _loading = false;
+    }
+
+    // 引擎加载失败：恢复原曲目播放现场，并提示新歌失败原因。
+    if (generation != _loadGeneration || _disposed) return;
+    await _resumePreviousItem(
+      previousItem,
+      position: resumePosition,
+      shouldPlay: wasPlaying,
+      generation: generation,
+    );
+    if (!_disposed && generation == _loadGeneration) {
+      final msg = '无法播放该歌曲：${_friendlyError(lastError)}';
+      lastSwitchFailureMessage = msg;
+      reportActionMessage(msg);
+    }
+  }
+
+  /// 恢复原曲目播放（用于新曲引擎加载失败后的兜底）。
+  Future<void> _resumePreviousItem(
+    PlaybackItem item, {
+    required Duration position,
+    required bool shouldPlay,
+    required int generation,
+  }) async {
+    _loading = true;
+    _status = PlayerStatus.loading;
+    _errorMessage = null;
+    _position = position;
+    _duration = item.duration;
+    _emit();
+
+    final result = await _loadWithRetries(
+      item,
+      startPosition: position,
+      generation: generation,
+      autoPlay: shouldPlay,
+      maxAttempts: 1,
+      alwaysRefresh: false,
+    );
+    if (_disposed || generation != _loadGeneration) return;
+    _loading = false;
+    if (result.ok) {
+      if (!shouldPlay) {
+        try {
+          await engine.pause();
+        } catch (_) {}
+      }
+      _status = shouldPlay ? PlayerStatus.playing : PlayerStatus.paused;
+      _errorMessage = null;
+      _emit();
+      return;
+    }
+    // 原曲也恢复失败（例如原为在线歌曲且已断网）：进入错误态并保留提示。
+    _setError(_friendlyError(result.error));
   }
 
   /// 加入队列；返回 false 表示曲目已在队列中且无需调整。
@@ -331,31 +514,27 @@ class PlaybackCoordinator {
 
   Future<void> playAt(int index) async {
     if (index < 0 || index >= _items.length) return;
-    _currentIndex = index;
-    _consecutiveFailures = 0;
-    if (_shuffle) {
-      final orderIndex = _order.indexOf(index);
-      if (orderIndex >= 0) {
-        _orderPosition = orderIndex;
-      } else {
-        _rebuildOrder();
-      }
-    } else {
-      _rebuildOrder();
-    }
-    await _persistQueue();
-    await _loadCurrent();
+    final targetItem = _items[index];
+    await _switchTrack(
+      targetItem: targetItem,
+      commit: () {
+        _currentIndex = index;
+      },
+    );
   }
 
   Future<void> next() async {
     if (_items.isEmpty) return;
     final nextIndex = _nextIndex(auto: false);
     if (nextIndex < 0) return;
-    _currentIndex = nextIndex;
-    _orderPosition = _order.indexOf(nextIndex);
-    _consecutiveFailures = 0;
-    await _persistQueue();
-    await _loadCurrent();
+    final targetItem = _items[nextIndex];
+    await _switchTrack(
+      targetItem: targetItem,
+      commit: () {
+        _currentIndex = nextIndex;
+        _orderPosition = _order.indexOf(nextIndex);
+      },
+    );
   }
 
   Future<void> previous() async {
@@ -365,11 +544,14 @@ class PlaybackCoordinator {
       await seek(Duration.zero);
       return;
     }
-    _currentIndex = previousIndex;
-    _orderPosition = _order.indexOf(previousIndex);
-    _consecutiveFailures = 0;
-    await _persistQueue();
-    await _loadCurrent();
+    final targetItem = _items[previousIndex];
+    await _switchTrack(
+      targetItem: targetItem,
+      commit: () {
+        _currentIndex = previousIndex;
+        _orderPosition = _order.indexOf(previousIndex);
+      },
+    );
   }
 
   Future<void> togglePlayPause() async {
@@ -406,6 +588,7 @@ class PlaybackCoordinator {
   }
 
   Future<void> pause() async {
+    _cancelBufferingWatchdog();
     try {
       await engine.pause();
     } catch (_) {
@@ -414,6 +597,7 @@ class PlaybackCoordinator {
   }
 
   Future<void> stop() async {
+    _cancelBufferingWatchdog();
     _loadGeneration++;
     _loading = false;
     await _stopEngineOnly();
@@ -498,6 +682,7 @@ class PlaybackCoordinator {
     if (item == null) return;
     onTrackStarted?.call(item);
     final generation = ++_loadGeneration;
+    _cancelBufferingWatchdog();
     _loading = true;
     _status = PlayerStatus.loading;
     _errorMessage = null;
@@ -541,13 +726,28 @@ class PlaybackCoordinator {
   }) async {
     final attempts = maxAttempts < 1 ? 1 : maxAttempts;
     Object? lastError;
+    var streamResolveFailed = false;
+    var streamResolveOffline = false;
 
     Future<bool> tryOnce(bool forceRefresh) async {
+      streamResolveFailed = false;
+      streamResolveOffline = false;
       AudioStream? stream;
       try {
-        stream = await resolveStream(item, forceRefresh: forceRefresh);
+        final future = resolveStream(item, forceRefresh: forceRefresh);
+        stream = resolveStreamTimeout > Duration.zero
+            ? await future.timeout(
+                resolveStreamTimeout,
+                onTimeout: () => throw const BilibiliOfflineException(
+                  '音频地址解析超时（10秒），请检查网络后重试',
+                  isTimeout: true,
+                ),
+              )
+            : await future;
       } catch (error) {
         lastError = error;
+        streamResolveFailed = true;
+        streamResolveOffline = error is BilibiliOfflineException;
       }
       if (generation != _loadGeneration) return false;
       if (stream == null) return false;
@@ -556,6 +756,7 @@ class PlaybackCoordinator {
         startPosition: startPosition,
         generation: generation,
         autoPlay: autoPlay,
+        onError: (error) => lastError = error,
       );
       return ok;
     }
@@ -572,14 +773,17 @@ class PlaybackCoordinator {
       if (await tryOnce(forceRefresh)) {
         return (ok: true, error: null);
       }
-      if (generation != _loadGeneration) {
+      if (generation != _loadGeneration ||
+          (streamResolveFailed && streamResolveOffline)) {
+        // 音频流接口解析断网 / 超时：立即结束加载给出提示，不再多轮重试。
         return (ok: false, error: lastError);
       }
       if (attempt == 1 && !forceRefresh) {
         if (await tryOnce(true)) {
           return (ok: true, error: null);
         }
-        if (generation != _loadGeneration) {
+        if (generation != _loadGeneration ||
+            (streamResolveFailed && streamResolveOffline)) {
           return (ok: false, error: lastError);
         }
       }
@@ -599,13 +803,20 @@ class PlaybackCoordinator {
     Duration? startPosition,
     required int generation,
     required bool autoPlay,
+    void Function(Object error)? onError,
   }) async {
+    final isLocal =
+        stream.baseUrl.startsWith('file:') ||
+        !stream.baseUrl.startsWith('http');
     for (final url in stream.candidates) {
       if (generation != _loadGeneration) return false;
       try {
         final loadFuture = engine.load(url, headers: stream.headers);
         if (loadTimeout > Duration.zero) {
-          await loadFuture.timeout(loadTimeout);
+          await loadFuture.timeout(
+            loadTimeout,
+            onTimeout: () => throw TimeoutException('音频加载超时'),
+          );
         } else {
           await loadFuture;
         }
@@ -616,11 +827,28 @@ class PlaybackCoordinator {
         if (autoPlay) {
           await engine.play();
         }
+        // 如果 load+play 后引擎仍处于 buffering（尚未 ready），启动缓冲看门狗。
+        if (!isLocal &&
+            (engine.state.status == AudioEngineStatus.buffering ||
+                engine.state.status == AudioEngineStatus.loading)) {
+          _status = PlayerStatus.buffering;
+          _armBufferingWatchdog(generation);
+        }
         return true;
       } on TimeoutException {
+        onError?.call(
+          const BilibiliOfflineException(
+            '音频加载超时（10秒），请检查网络后重试',
+            isTimeout: true,
+          ),
+        );
         await _stopEngineOnly();
-      } catch (_) {
-        // 尝试下一个候选地址
+        // 继续尝试下一个备用 CDN 地址；所有候选都超时后上层直接报错不再空转。
+        continue;
+      } catch (error) {
+        onError?.call(error);
+        // 非本地流且疑似网络失败：立即终止候选循环，交由上层决定。
+        if (!isLocal && error is BilibiliNetworkException) return false;
       }
     }
     return false;
@@ -632,12 +860,14 @@ class PlaybackCoordinator {
     if (_loading) return;
 
     if (next.status == AudioEngineStatus.error) {
+      _cancelBufferingWatchdog();
       if (!_recovering && _status != PlayerStatus.error) {
         unawaited(_recoverFromRuntimeError());
       }
       return;
     }
     if (next.status == AudioEngineStatus.completed) {
+      _cancelBufferingWatchdog();
       if (!_handlingCompletion) {
         unawaited(_handleCompleted());
       }
@@ -651,6 +881,12 @@ class PlaybackCoordinator {
         : (currentItem?.duration ?? Duration.zero);
     _status = _mapStatus(next);
     _errorMessage = next.errorMessage;
+    if (next.status == AudioEngineStatus.buffering) {
+      // 若已在缓冲看门狗计时中，不重置计时；只有从非缓冲刚进入缓冲才启动。
+      if (_bufferingWatchdog == null) _armBufferingWatchdog(_loadGeneration);
+    } else {
+      _cancelBufferingWatchdog();
+    }
     _emit();
   }
 
@@ -713,6 +949,39 @@ class PlaybackCoordinator {
     }
   }
 
+  /// 为播放中的缓冲状态启动超时看门狗（本地文件不启用）。
+  void _armBufferingWatchdog(int generation) {
+    _bufferingWatchdog?.cancel();
+    if (bufferingTimeout <= Duration.zero) return;
+    final item = currentItem;
+    if (item != null && item.isLocal) return;
+    _bufferingWatchdog = Timer(bufferingTimeout, () {
+      if (_disposed || generation != _loadGeneration || _loading) return;
+      // 已非缓冲状态则忽略。
+      if (_status != PlayerStatus.buffering &&
+          _status != PlayerStatus.loading) {
+        return;
+      }
+      // 播放中缓冲超时：停止播放并直接报错提示，避免「恢复→再缓冲」无限循环。
+      unawaited(() async {
+        await _stopEngineOnly();
+        if (_disposed || generation != _loadGeneration) return;
+        const error = BilibiliOfflineException(
+          '播放缓冲超时（10秒），请检查网络后重试',
+          isTimeout: true,
+        );
+        reportNetworkOffline(error);
+        _loading = false;
+        _setError(error.message);
+      }());
+    });
+  }
+
+  void _cancelBufferingWatchdog() {
+    _bufferingWatchdog?.cancel();
+    _bufferingWatchdog = null;
+  }
+
   Future<void> _recoverFromRuntimeError() async {
     if (_recovering) return;
     final item = currentItem;
@@ -758,6 +1027,18 @@ class PlaybackCoordinator {
   Future<void> _handlePlaybackFailure({Object? error}) async {
     _consecutiveFailures++;
     final message = _friendlyError(error);
+    if (error is BilibiliNetworkException) {
+      // 断网 / 网络超时时整队曲目都无法解析在线音频，直接停在当前曲目提示，不连续跳歌。
+      reportNetworkOffline(
+        error is BilibiliOfflineException
+            ? error
+            : const BilibiliOfflineException(
+                BilibiliOfflineException.offlineMessage,
+              ),
+      );
+      _setError(message);
+      return;
+    }
     if (_consecutiveFailures >= 3 || _items.length <= 1) {
       _setError(message);
       return;
@@ -782,6 +1063,7 @@ class PlaybackCoordinator {
   }
 
   String _friendlyError(Object? error) {
+    if (error is BilibiliException) return error.message;
     final text = error?.toString() ?? '';
     if (text.contains('Bilibili') ||
         text.contains('登录') ||
@@ -845,6 +1127,7 @@ class PlaybackCoordinator {
 
   Future<void> dispose() async {
     if (_disposed) return;
+    _cancelBufferingWatchdog();
     await _persistQueue();
     _disposed = true;
     _loadGeneration++;

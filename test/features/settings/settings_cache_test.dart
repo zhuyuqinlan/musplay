@@ -43,7 +43,7 @@ class _FakeAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  testWidgets('设置页可清理所有离线缓存且保留收藏夹快照', (tester) async {
+  testWidgets('设置页清理所有缓存同时清除离线歌曲、收藏夹列表与缩略图', (tester) async {
     tester.view.physicalSize = const Size(1280, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -162,7 +162,8 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       if (container.read(cacheControllerProvider).isEmpty &&
-          !cachedFile.existsSync()) {
+          !cachedFile.existsSync() &&
+          !storagePaths.favoritesMetadataFile.existsSync()) {
         break;
       }
     }
@@ -171,14 +172,11 @@ void main() {
     expect(container.read(cacheControllerProvider), isEmpty);
     expect(cachedFile.existsSync(), isFalse);
     expect(find.byType(SnackBar), findsNothing);
-    // 清理音频缓存不影响 favorites.json 与收藏夹目录中的缩略图
-    expect(thumbnailFile.existsSync(), isTrue);
-    expect(storagePaths.favoritesMetadataFile.existsSync(), isTrue);
+    // 收藏夹列表快照与缩略图一并清理
+    expect(thumbnailFile.existsSync(), isFalse);
+    expect(storagePaths.favoritesMetadataFile.existsSync(), isFalse);
     final verifyRepository = FavoritesCacheRepository(storagePaths, dio);
-    final snapshot = verifyRepository.load();
-    expect(snapshot?.folders.single.title, '默认收藏夹');
-    expect(snapshot?.pages[100]?.items.single.title, '已缓存歌曲');
-    expect(snapshot?.pages[100]?.items.single.audioPath, isNull);
+    expect(verifyRepository.load(), isNull);
     verifyRepository.dispose();
   });
 }

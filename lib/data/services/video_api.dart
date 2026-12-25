@@ -65,13 +65,7 @@ class VideoApi {
     }
     final data = await _client.getData(
       '${BilibiliConstants.apiBase}/x/v2/reply/main',
-      query: {
-        'type': 1,
-        'oid': aid,
-        'mode': 3,
-        'next': cursor,
-        'ps': pageSize,
-      },
+      query: {'type': 1, 'oid': aid, 'mode': 3, 'next': cursor, 'ps': pageSize},
     );
     if (data is! Map) {
       throw const BilibiliParseException('评论接口返回格式异常');
@@ -99,6 +93,9 @@ class VideoApi {
         throw const BilibiliParseException('视频信息接口返回格式异常');
       }
       return VideoDetail.fromViewData(Map<String, dynamic>.from(data));
+    } on BilibiliOfflineException {
+      // 断网 / 超时不再请求非 WBI 备用接口，直接向上抛出并走离线提示。
+      rethrow;
     } on BilibiliAuthException {
       rethrow;
     } on BilibiliNotFoundException {

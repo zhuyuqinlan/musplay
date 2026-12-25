@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/bilibili_exception.dart';
+import '../../../core/network/provider_retry.dart';
+import '../../../core/utils/error_message.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/auth_state.dart';
 import '../../../data/models/user_content.dart';
@@ -48,9 +51,20 @@ class HistoryState {
 /// Bilibili 观看历史控制器（游标分页）。
 class HistoryController extends AsyncNotifier<HistoryState> {
   Future<HistoryState> _load() async {
-    final auth = await ref.watch(authControllerProvider.future);
+    final auth = await ref
+        .watch(authControllerProvider.future)
+        .timeout(const Duration(seconds: 10));
     if (auth is! AuthLoggedIn) return const HistoryState();
-    final page = await ref.read(userContentRepositoryProvider).getHistory();
+    final page = await ref
+        .read(userContentRepositoryProvider)
+        .getHistory()
+        .timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => throw const BilibiliOfflineException(
+            BilibiliOfflineException.timeoutMessage,
+            isTimeout: true,
+          ),
+        );
     return HistoryState(
       items: List.unmodifiable(page.items),
       nextMax: page.nextMax,
@@ -81,7 +95,8 @@ class HistoryController extends AsyncNotifier<HistoryState> {
       final merged = [
         ...current.items,
         ...page.items.where(
-          (item) => seen.add('${item.bvid}|${item.aid}|${item.viewedAtSeconds}'),
+          (item) =>
+              seen.add('${item.bvid}|${item.aid}|${item.viewedAtSeconds}'),
         ),
       ];
       state = AsyncData(
@@ -97,7 +112,9 @@ class HistoryController extends AsyncNotifier<HistoryState> {
       state = AsyncData(
         current.copyWith(
           loadingMore: false,
-          loadMoreError: error.toString(),
+          loadMoreError: error is BilibiliException
+              ? error.message
+              : errorMessageFor(error),
         ),
       );
     }
@@ -112,4 +129,5 @@ class HistoryController extends AsyncNotifier<HistoryState> {
 final historyControllerProvider =
     AsyncNotifierProvider.autoDispose<HistoryController, HistoryState>(
       HistoryController.new,
+      retry: appProviderRetry,
     );

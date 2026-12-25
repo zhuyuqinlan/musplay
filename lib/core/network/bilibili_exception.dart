@@ -56,9 +56,14 @@ sealed class BilibiliException implements Exception {
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
       case DioExceptionType.transformTimeout:
-        return const BilibiliNetworkException('请求超时，请检查网络后重试');
+        return const BilibiliOfflineException(
+          BilibiliOfflineException.timeoutMessage,
+          isTimeout: true,
+        );
       case DioExceptionType.connectionError:
-        return const BilibiliNetworkException('网络连接失败，请检查网络后重试');
+        return const BilibiliOfflineException(
+          BilibiliOfflineException.offlineMessage,
+        );
       case DioExceptionType.badResponse:
         final status = error.response?.statusCode;
         if (status == 412) {
@@ -109,8 +114,22 @@ final class BilibiliApiException extends BilibiliException {
 }
 
 /// 网络错误或服务异常。
-final class BilibiliNetworkException extends BilibiliException {
+class BilibiliNetworkException extends BilibiliException {
   const BilibiliNetworkException(super.message);
+}
+
+/// 断网或请求超时（无网络连接 / 连接超时 / 发送超时 / 接收超时）。
+///
+/// 属于 [BilibiliNetworkException] 子类，原有断网回退 `on BilibiliNetworkException`
+/// 逻辑保持兼容；同时可单独识别以给出更明确的离线 / 超时提示。
+final class BilibiliOfflineException extends BilibiliNetworkException {
+  const BilibiliOfflineException(super.message, {this.isTimeout = false});
+
+  /// 是否为超时（而非连接被拒绝等无网络错误）。
+  final bool isTimeout;
+
+  static const String offlineMessage = '当前无网络连接，请检查网络后重试';
+  static const String timeoutMessage = '网络请求超时（10秒），请检查网络后重试';
 }
 
 /// 响应解析失败。

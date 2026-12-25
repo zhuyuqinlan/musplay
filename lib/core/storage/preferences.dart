@@ -11,7 +11,12 @@ final sharedPreferencesProvider = Provider<SharedPreferences>(
 /// 本地曲库 / 缓存任务 JSON 存储。
 final libraryStoreProvider = Provider<LibraryStore>((ref) {
   try {
-    return LibraryStore(ref.watch(sharedPreferencesProvider));
+    final prefs = ref.watch(sharedPreferencesProvider);
+    // 清理旧版本遗留的本地「最近播放」记录（现已只保留 Bilibili 历史）。
+    if (prefs.containsKey(LibraryStore.legacyRecentKey)) {
+      prefs.remove(LibraryStore.legacyRecentKey);
+    }
+    return LibraryStore(prefs);
   } catch (_) {
     // 独立页面测试可能未注入 SharedPreferences，回退为内存存储。
     return LibraryStore.memory();
