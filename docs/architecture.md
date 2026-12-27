@@ -145,7 +145,7 @@ features/<feature>/
 - `features/player/application/player_providers.dart`：`playbackCoordinatorProvider`、`playerStateProvider`（StreamProvider 快照桥接，Riverpod 不保存第二份播放状态）、`resolvePlaybackStream`。
 - `features/player/application/video_comments_controller.dart`：当前曲目视频评论分页控制器（`videoCommentsProvider(aid)`，只读加载与加载更多，失败重试）；使用 `/x/v2/reply/main` 游标分页（每页 10 条），空页 / 重复游标保护且不清空已有总数；评论区进入视口附近才触发首次请求。
 - `features/player/domain/comment_message.dart`：评论正文解析（`parseCommentMessage`），按 `content.emote` 映射切分自定义表情与文本，保留 Unicode Emoji 与未知方括号文本。
-- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含播放顺序按钮与错误重试，不提供音质切换）、移动端全屏播放页（桌面端不再提供全屏歌曲详情页）、只读评论区（`DeferredVideoCommentsPanel` 懒加载 + `VideoCommentsPanel` + `CommentMessageText`，渲染 B 站自定义表情图片与 Emoji，头像 / 表情按显示尺寸与设备像素比限制解码尺寸）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。点击侧边导航会收起队列覆盖层。
+- `features/player/presentation/`：播放栏（桌面底部 / 移动端紧凑条，桌面栏含播放顺序按钮与错误重试，不提供音质切换）、全屏播放详情页（移动端竖向滚动布局 / 桌面端多栏工作台布局，点击播放栏封面/标题以根路由 push 打开）、只读评论区（`DeferredVideoCommentsPanel` 懒加载 + `VideoCommentsPanel` + `CommentMessageText`，渲染 B 站自定义表情图片与 Emoji，头像 / 表情按显示尺寸与设备像素比限制解码尺寸）、队列面板、播放控件与进度条；只监听 `playerStateProvider` 并调用协调器，不在 Widget 中实现业务逻辑。点击侧边导航会收起队列覆盖层。
 
 ### 测试策略
 
@@ -192,14 +192,14 @@ features/<feature>/
 - `core/storage/library_store.dart`：基于 SharedPreferences 的缓存任务列表存储；测试未注入 SharedPreferences 时回退为内存存储（并清理旧版遗留的 `library.recent`）。
 - `data/repositories/local_library_repository.dart`：缓存任务的编解码与持久化。
 - `data/repositories/favorites_cache_repository.dart`：用 `favorites.json` 保存收藏夹与已加载歌曲列表，缩略图 / 音频文件按收藏夹分目录存放，JSON 只记录相对路径引用；缺失缩略图后台并发下载；断网回退展示。
-- `features/cache/application/cache_controller.dart`：缓存任务队列与状态机，支持播放收藏夹来源曲目时自动缓存（`onTrackStarted` → `autoCachePlayed`，仅 `favoriteFolderId` 非空时写入所属收藏夹目录，播完前落盘；搜索 / 历史 / 空间等非收藏夹曲目不缓存）、手动缓存、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务、清理全部音频缓存与按 bvid / aid 查找已缓存本地曲目。
-- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、下一首播放、加入队列、加入收藏夹、收藏夹列表播放与缓存指定视频；播放时优先使用已缓存本地文件。视频详情页、收藏夹、历史、空间与搜索的播放入口均经由 `LibraryActions`。
+- `features/cache/application/cache_controller.dart`：缓存任务队列与状态机，支持播放收藏夹来源曲目时自动缓存（`onTrackStarted` → `autoCachePlayed`，仅 `favoriteFolderId` 非空时写入所属收藏夹目录，播完前落盘；搜索 / 历史 / 空间等非收藏夹曲目不缓存）、手动缓存、断点续传（`Range` / `206`）、暂停 / 继续、失败重试、删除任务、清理全部音频缓存与按 bvid / aid 查找已缓存本地曲目（`cachedTrackFor` 单曲匹配、`cachedTracksForVideo` 返回按分 P 序号与 cid 排序的全部已缓存分 P）。
+- `features/library/application/library_actions.dart` / `library_actions_controller.dart`：将视频条目解析为可播放项 / 本地快照，统一处理播放、下一首播放、加入队列、加入收藏夹、收藏夹列表播放与缓存指定视频；播放时优先使用已缓存本地文件。多 P 收藏夹视频在分 P 数未知（旧缓存无 `pageCount`）或部分缓存时先解析详情展开全部分 P 并从第一个 P（或指定 cid）开始播放（已缓存分 P 走本地文件，避免只播单个缓存分 P 或误命中 `audioPath` 指向的后序分 P）；仅在快照明确 `pageCount == 1` 时走纯本地单曲捷径；断网且全部分 P 已缓存时（`_fullyCachedLocalItems`）离线展开整组分 P 播放。视频详情页、收藏夹、历史、空间与搜索的播放入口均经由 `LibraryActions`。
 - 登录态与收藏夹离线：`AuthRepository` 在成功校验后缓存用户资料，断网时回退为本地登录态；`FavoritesController` 联网成功时写入 `favorites.json`，断网时回退展示列表、缩略图引用与已缓存音频。
 - 登录仅支持扫码：桌面端弹出扫码登录弹窗，移动端进入扫码登录页（`/login`）；密码 / 短信登录控制器已移除（数据层接口保留）；不实现第三方 SSO 登录。
 
 ### 功能页面
 
-- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，只展示设置中开启的收藏夹）；播放歌曲时自动缓存音频到对应收藏夹文件夹（缩略图同样仅随收藏夹持久缓存；搜索、历史、空间等非收藏夹视频不缓存音频，仅供系统媒体控件显示的当前封面使用临时文件并自动清理），每首歌右侧保留缓存按钮（进度 / 重试 / 已缓存状态），支持点击歌曲以当前列表为队列从该曲目开始播放、「播放全部」加载完整收藏夹播放、立即播放、下一首播放、加入队列与二次确认后「移出收藏夹」（同步更新列表、收藏夹数量与本地快照）；收藏夹、歌曲列表与文件引用本地持久化到 `favorites.json`，断网时展示离线提示并可直接播放已缓存歌曲。
+- 收藏夹页：Bilibili 收藏夹（需登录、文件夹切换、分页加载，只展示设置中开启的收藏夹）；播放歌曲时自动缓存音频到对应收藏夹文件夹（缩略图同样仅随收藏夹持久缓存；搜索、历史、空间等非收藏夹视频不缓存音频，仅供系统媒体控件显示的当前封面使用临时文件并自动清理），每首歌右侧保留缓存按钮（进度 / 重试 / 已缓存状态），支持点击歌曲以当前列表为队列从该曲目开始播放（多 P 视频展开全部分 P 并从第一个 P 开始）、「播放全部」加载完整收藏夹播放（多 P 逐首展开）、立即播放、下一首播放、加入队列与二次确认后「移出收藏夹」（同步更新列表、收藏夹数量与本地快照）；收藏夹、歌曲列表与文件引用本地持久化到 `favorites.json`，断网时展示离线提示并可直接播放已缓存歌曲。
 - 历史页：只展示「Bilibili 历史」（需登录，游标分页），支持播放、加入队列；不在本地记录播放历史。
 - UP 主空间页：`/space/:mid` 展示空间投稿，支持立即播放 / 下一首播放 / 加入队列；视频详情页点击 UP 主进入。
 - 视频详情页：加入收藏夹（仅列出设置中开启的收藏夹）与立即播放 / 下一首播放 / 加入队列操作；按视频查询收藏夹归属，已加入时按钮显示「已收藏」，弹窗中已包含该视频的收藏夹标记「已收藏」且禁用重复加入，其他收藏夹仍可继续添加；默认使用最佳音质，不提供音质切换、本地收藏；下载入口已移除，离线缓存统一在收藏夹中完成。

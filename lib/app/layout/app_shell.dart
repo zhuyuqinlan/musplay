@@ -38,8 +38,8 @@ class AppShell extends ConsumerWidget {
 
 /// 桌面外壳：侧边栏 + (内容区 / 队列面板) + 播放栏。
 ///
-/// 队列面板以 Stack 覆盖层叠在内容区之上，播放栏始终可见可操作；
-/// 桌面端不再提供全屏歌曲详情页，播放控制统一放在播放栏。
+/// 队列面板以 Stack 覆盖层叠在内容区之上；点击播放栏封面/标题可打开
+/// 与移动端一致的播放详情页（[NowPlayingView]）。
 class _DesktopShell extends ConsumerStatefulWidget {
   const _DesktopShell({required this.navigationShell});
 
@@ -148,6 +148,17 @@ class _PlayerBarHost extends ConsumerWidget {
 
   final VoidCallback onOpenQueue;
 
+  void _openNowPlaying(BuildContext context) {
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (pageContext) => NowPlayingView(
+          onClose: () => Navigator.of(pageContext).pop(),
+          onOpenQueue: () => openQueueSheet(pageContext),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final binding = watchPlayerBinding(ref);
@@ -159,6 +170,7 @@ class _PlayerBarHost extends ConsumerWidget {
       subtitle: item?.author,
       coverUrl: item?.coverUrl,
       coverPath: item?.coverPath,
+      coverHeroTag: item != null ? 'player-cover' : null,
       playing: state.isPlaying,
       loading: state.isBuffering,
       position: state.position,
@@ -181,6 +193,7 @@ class _PlayerBarHost extends ConsumerWidget {
       onSpeedChanged: binding.hasTrack ? binding.setSpeed : null,
       onPlaybackModeChanged: binding.onPlaybackModeChanged,
       onOpenQueue: binding.hasTrack ? onOpenQueue : null,
+      onOpenFullscreen: item != null ? () => _openNowPlaying(context) : null,
     );
   }
 }

@@ -110,6 +110,27 @@ class CacheController extends Notifier<List<CacheTask>> {
     return null;
   }
 
+  /// 返回该视频所有已缓存完成的本地曲目（按分 P 序号、cid 升序排列）。
+  List<StoredTrack> cachedTracksForVideo({String? bvid, int? aid}) {
+    final tracks = <StoredTrack>[];
+    for (final task in state) {
+      if (task.status != CacheStatus.completed) continue;
+      final path = task.localPath;
+      if (path == null || path.isEmpty || !File(path).existsSync()) continue;
+      final matchesBvid =
+          bvid != null && bvid.isNotEmpty && task.track.bvid == bvid;
+      final matchesAid = aid != null && aid > 0 && task.track.aid == aid;
+      if (matchesBvid || matchesAid) {
+        tracks.add(task.track.copyWith(localPath: path));
+      }
+    }
+    tracks.sort((a, b) {
+      final cmp = (a.pageNo ?? 0).compareTo(b.pageNo ?? 0);
+      return cmp != 0 ? cmp : a.cid.compareTo(b.cid);
+    });
+    return tracks;
+  }
+
   /// 汇总该视频全部分 P 的缓存任务状态（列表缓存按钮的聚合展示用）。
   ///
   /// 返回已完成 / 总计的任务数；[totalPages] 为已知分 P 总数时按它补齐

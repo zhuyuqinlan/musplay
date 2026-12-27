@@ -512,6 +512,258 @@ void main() {
     final folderResult = await actions.playFavoriteFolder(mediaId: 100);
     expect(folderResult.isError, isFalse, reason: folderResult.message);
   });
+
+  test('多 P 视频部分分 P 已缓存时，播放仍展开全部分 P 并从第一个 P 开始', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final tempDir = Directory.systemTemp.createTempSync(
+      'musplay-multipage-cache-',
+    );
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+    final p1File = File('${tempDir.path}/p1.m4s')..writeAsBytesSync([1, 2, 3]);
+    final p2File = File('${tempDir.path}/p2.m4s')..writeAsBytesSync([4, 5, 6]);
+
+    CacheTask buildTask({
+      required int cid,
+      required int pageNo,
+      required int pageCount,
+      required String path,
+    }) {
+      return CacheTask(
+        id: 'BVmulti:$cid|30280|dash',
+        track: StoredTrack(
+          id: 'BVmulti:$cid',
+          title: '多P视频',
+          author: 'UP 主',
+          coverUrl: '',
+          bvid: 'BVmulti',
+          aid: 99,
+          cid: cid,
+          durationMs: 60000,
+          localPath: path,
+          pageNo: pageNo,
+          pageCount: pageCount,
+        ),
+        streamId: 30280,
+        qualityLabel: '192K',
+        status: CacheStatus.completed,
+        receivedBytes: 3,
+        totalBytes: 3,
+        createdAtMs: cid,
+        localPath: path,
+      );
+    }
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appStoragePathsProvider.overrideWithValue(AppStoragePaths(tempDir)),
+        videoRepositoryProvider.overrideWithValue(_MultiPageVideoRepository()),
+        playbackCoordinatorProvider.overrideWith((ref) {
+          final coordinator = createTestPlaybackCoordinator();
+          ref.onDispose(coordinator.dispose);
+          return coordinator;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    // 只缓存了 P2（且不带 pageCount，模拟旧缓存或单个分 P 缓存）。
+    await container.read(localLibraryRepositoryProvider).saveCacheTasks([
+      buildTask(cid: 9002, pageNo: 2, pageCount: 2, path: p2File.path),
+    ]);
+    container.invalidate(cacheControllerProvider);
+    expect(container.read(cacheControllerProvider), hasLength(1));
+
+    const video = FavoriteVideo(
+      aid: 99,
+      bvid: 'BVmulti',
+      title: '多P视频',
+      author: 'UP 主',
+      coverUrl: '',
+      durationSeconds: 120,
+    );
+    final actions = container.read(libraryActionsProvider);
+
+    // 1. 菜单“播放”：不能只播缓存的 P2，要展开 P1 + P2 并从 P1 播。
+    final singleResult = await actions.playFavoriteVideo(
+      video,
+      favoriteFolderId: 100,
+    );
+    expect(singleResult.isError, isFalse, reason: singleResult.message);
+    var coordinator = container.read(playbackCoordinatorProvider);
+    expect(coordinator.state.queue.map((e) => e.cid).toList(), [9001, 9002]);
+    expect(coordinator.currentItem?.cid, 9001);
+    expect(coordinator.currentItem?.pageNo, 1);
+
+    // 2. 点击列表项（playFavoriteVideos）：同样展开全部分 P 并从 P1 播。
+    final listResult = await actions.playFavoriteVideos([
+      video,
+    ], favoriteFolderId: 100);
+    expect(listResult.isError, isFalse, reason: listResult.message);
+    coordinator = container.read(playbackCoordinatorProvider);
+    expect(coordinator.state.queue.map((e) => e.cid).toList(), [9001, 9002]);
+    expect(coordinator.currentItem?.cid, 9001);
+
+    // 3. 全部缓存完成但断网：离线也返回完整的 P1 + P2 队列（均指向本地文件）。
+    await container.read(localLibraryRepositoryProvider).saveCacheTasks([
+      buildTask(cid: 9002, pageNo: 2, pageCount: 2, path: p2File.path),
+      buildTask(cid: 9001, pageNo: 1, pageCount: 2, path: p1File.path),
+    ]);
+    container.invalidate(cacheControllerProvider);
+    expect(container.read(cacheControllerProvider), hasLength(2));
+
+    // 替换为断网仓库验证离线全缓存分支。
+    final offlineContainer = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appStoragePathsProvider.overrideWithValue(AppStoragePaths(tempDir)),
+        videoRepositoryProvider.overrideWithValue(_OfflineVideoRepository()),
+        playbackCoordinatorProvider.overrideWith((ref) {
+          final coordinator = createTestPlaybackCoordinator();
+          ref.onDispose(coordinator.dispose);
+          return coordinator;
+        }),
+      ],
+    );
+    addTearDown(offlineContainer.dispose);
+    // 继承持久化的缓存任务。
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final offlineCoordinator = offlineContainer.read(
+      playbackCoordinatorProvider,
+    );
+    final offlineActions = offlineContainer.read(libraryActionsProvider);
+    final offlineResult = await offlineActions.playFavoriteVideos([
+      video,
+    ], favoriteFolderId: 100);
+    expect(offlineResult.isError, isFalse, reason: offlineResult.message);
+    expect(offlineCoordinator.state.queue.map((e) => e.cid).toList(), [
+      9001,
+      9002,
+    ]);
+    expect(offlineCoordinator.currentItem?.cid, 9001);
+    expect(offlineCoordinator.currentItem?.localPath, p1File.path);
+  });
+
+  test('收藏夹条目自带 audioPath（无 pageCount、无缓存任务）时仍展开全部 P 并先播 P1', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final tempDir = Directory.systemTemp.createTempSync(
+      'musplay-audiopath-cache-',
+    );
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+    // 只缓存了 P2，收藏夹快照的 audio_path 指向 P2 文件。
+    final p2File = File('${tempDir.path}/p2_only.m4s')
+      ..writeAsBytesSync([4, 5, 6]);
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appStoragePathsProvider.overrideWithValue(AppStoragePaths(tempDir)),
+        videoRepositoryProvider.overrideWithValue(_MultiPageVideoRepository()),
+        playbackCoordinatorProvider.overrideWith((ref) {
+          final coordinator = createTestPlaybackCoordinator();
+          ref.onDispose(coordinator.dispose);
+          return coordinator;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final multiVideo = FavoriteVideo(
+      aid: 99,
+      bvid: 'BVmulti',
+      title: '多P视频',
+      author: 'UP 主',
+      coverUrl: '',
+      durationSeconds: 120,
+      audioPath: p2File.path,
+    );
+    final videos = [
+      multiVideo,
+      for (var i = 1; i <= 7; i++)
+        FavoriteVideo(
+          aid: 100 + i,
+          bvid: 'BVother$i',
+          title: '单曲$i',
+          author: 'UP 主',
+          coverUrl: '',
+          durationSeconds: 60,
+        ),
+    ];
+    final actions = container.read(libraryActionsProvider);
+
+    // 点击列表项：展开为 2 + 7 = 9 个队列项，从 P1 开始播，P1 不指向 P2 的本地文件。
+    final result = await actions.playFavoriteVideos(
+      videos,
+      favoriteFolderId: 100,
+    );
+    expect(result.isError, isFalse, reason: result.message);
+    final coordinator = container.read(playbackCoordinatorProvider);
+    expect(coordinator.state.queue, hasLength(9));
+    expect(coordinator.currentItem?.cid, 9001);
+    expect(coordinator.currentItem?.pageNo, 1);
+    expect(coordinator.currentItem?.pageCount, 2);
+    expect(coordinator.currentItem?.localPath, isNull);
+  });
+}
+
+class _MultiPageVideoRepository extends VideoRepository {
+  _MultiPageVideoRepository()
+    : super(
+        videoApi: _NeverCalledVideoApi(),
+        audioStreams: _NeverAudioStreams(),
+      );
+
+  @override
+  Future<VideoDetail> getVideoDetail({String? bvid, int? aid}) async {
+    if (bvid != 'BVmulti') {
+      return VideoDetail(
+        bvid: bvid ?? '',
+        aid: aid ?? 0,
+        cid: (aid ?? 0) * 10,
+        title: '单曲',
+        description: '',
+        coverUrl: '',
+        durationSeconds: 60,
+        ownerMid: 1,
+        ownerName: 'UP 主',
+        ownerFace: '',
+        pubdate: 0,
+        viewCount: 0,
+        pages: [
+          VideoPage(
+            cid: (aid ?? 0) * 10,
+            page: 1,
+            part: '',
+            durationSeconds: 60,
+          ),
+        ],
+      );
+    }
+    return const VideoDetail(
+      bvid: 'BVmulti',
+      aid: 99,
+      cid: 9001,
+      title: '多P视频',
+      description: '',
+      coverUrl: '',
+      durationSeconds: 120,
+      ownerMid: 1,
+      ownerName: 'UP 主',
+      ownerFace: '',
+      pubdate: 0,
+      viewCount: 0,
+      pages: [
+        VideoPage(cid: 9001, page: 1, part: '第一P', durationSeconds: 60),
+        VideoPage(cid: 9002, page: 2, part: '第二P', durationSeconds: 60),
+      ],
+    );
+  }
 }
 
 class _FakeLoggedInAuthController extends AuthController {

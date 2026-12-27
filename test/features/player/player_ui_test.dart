@@ -163,7 +163,7 @@ Future<ProviderContainer> _pumpShell(
 }
 
 void main() {
-  testWidgets('桌面端播放栏接入真实状态与队列，不打开全屏歌曲详情页', (tester) async {
+  testWidgets('桌面端播放栏接入真实状态与队列，点击封面标题打开全屏播放详情页', (tester) async {
     final container = await _pumpShell(
       tester,
       const Size(1280, 800),
@@ -220,7 +220,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(QueuePanelBody), findsNothing);
 
-    // 桌面端不再打开全屏歌曲详情页：点击标题无响应
+    // 桌面端点击封面/标题打开与移动端一致的播放详情页，点返回回到桌面。
     await tester.tap(
       find.descendant(
         of: find.byType(PlayerBar).first,
@@ -229,6 +229,10 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(NowPlayingView), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     expect(find.byType(NowPlayingView), findsNothing);
     expect(find.byTooltip('选择音质'), findsNothing);
     expect(
@@ -560,6 +564,131 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(coordinator.state.currentItem?.id, 'multi:1');
+  });
+
+  testWidgets('桌面播放详情页采用多栏布局：主控制键不消失、分 P 可搜索、抽屉队列可开关', (tester) async {
+    final container = await _pumpShell(
+      tester,
+      const Size(1440, 900),
+      queue: [
+        for (var i = 1; i <= 6; i++) _multiPageItem('multi:$i', '多P视频', i),
+      ],
+    );
+    final coordinator = container.read(playbackCoordinatorProvider);
+
+    await tester.tap(
+      find.descendant(of: find.byType(PlayerBar), matching: find.text('多P视频')),
+      warnIfMissed: false,
+    );
+    // 暂停播放避免无限音柱动画导致 pumpAndSettle 超时。
+    await tester.tap(find.byTooltip('暂停').last, warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.byType(NowPlayingView), findsOneWidget);
+    // 左侧固定播放控制列：播放键、音量、倍速均可见（不因播放刷新消失）。
+    expect(find.byType(PlayerPlayButton), findsOneWidget);
+    expect(find.byType(PlayerVolumeControl), findsOneWidget);
+    expect(find.byType(PlayerSpeedButton), findsOneWidget);
+
+    // 主控制键区域在播放进度连续刷新（模拟 index=3 动画计时器曾被反复重置的场景）后依然显示。
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayerPlayButton), findsOneWidget);
+
+    // 中间分 P 列表：显示全部 6 个分 P，可过滤，点击切到 P3。
+    expect(find.text('P1'), findsOneWidget);
+    expect(find.text('P6'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '第一P');
+    await tester.pumpAndSettle();
+    expect(find.text('P1'), findsOneWidget);
+    expect(find.text('P2'), findsNothing);
+    // 点击 P3 之前先清空搜索框。
+    await tester.tap(find.byTooltip('清除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('P3'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(coordinator.state.currentItem?.pageNo, 3);
+
+    // 右侧评论栏独立存在（非嵌入模式卡片）。
+    expect(
+      tester
+          .widget<VideoCommentsPanel>(find.byType(VideoCommentsPanel))
+          .embedded,
+      isFalse,
+    );
+
+    // 顶部「队列」按钮打开右侧抽屉，而非底部 Sheet。
+    await tester.tap(find.textContaining('队列 ('));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(find.byType(QueuePanelBody), findsOneWidget);
+
+    // 点击遮罩关闭抽屉，再用返回按钮关闭详情页。
+    await tester.tapAt(const Offset(100, 400));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(NowPlayingView), findsNothing);
+  });
+
+  testWidgets('中等宽度桌面窗口（960px）播放详情页双栏布局不溢出且主控制键可见', (tester) async {
+    await _pumpShell(
+      tester,
+      const Size(960, 680),
+      queue: [
+        _multiPageItem('multi:1', '多P视频', 1),
+        _multiPageItem('multi:2', '多P视频', 2),
+      ],
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.byTooltip('暂停'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(PlayerBar), matching: find.text('多P视频')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NowPlayingView), findsOneWidget);
+    expect(find.byType(TabBar), findsOneWidget);
+    expect(find.byType(PlayerPlayButton), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('移动端全屏播放页控制键在延迟动画期间连续刷新也不会消失', (tester) async {
+    await _pumpShell(
+      tester,
+      const Size(400, 800),
+      queue: [_item('a', '移动端曲目')],
+    );
+    await tester.tap(find.text('移动端曲目'));
+    await tester.pump();
+
+    // 在 120ms 延迟窗口内连续触发帧（模拟进度刷新重建 widget）。
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.pumpAndSettle();
+
+    final opacity = tester.widget<Opacity>(
+      find
+          .ancestor(
+            of: find.byType(PlayerPlayButton),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    );
+    expect(opacity.opacity, 1.0);
   });
 
   testWidgets('播放队列只有一首时也可以清空', (tester) async {

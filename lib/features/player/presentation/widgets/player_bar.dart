@@ -17,6 +17,7 @@ import 'player_progress.dart';
 /// - ≥ [AppTokens.playerBarMedium]：隐藏音量滑杆，其余保留
 /// - 更窄：进度条收为播放栏顶部 2px 细线，仅保留封面/标题与主控制
 ///
+/// 点击封面/标题（[onOpenFullscreen]）在移动端与桌面端均可打开全屏播放详情页。
 /// [compact] 为 true 时用于移动端紧凑播放条：只保留 封面/标题 · 播放 · 下一首，
 /// 进度为顶部 2px 细线。紧凑模式仅在有曲目时由外部决定是否渲染。
 class PlayerBar extends StatelessWidget {

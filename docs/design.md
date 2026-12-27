@@ -1,6 +1,6 @@
 # Musplay 设计规范
 
-> 版本：v1.1.6 界面设计基线（覆盖阶段 1–6 的页面与播放器）。本文与 `lib/app/theme/` 中的代码保持同步，修改任一方需同步另一方。
+> 版本：v1.1.7 界面设计基线（覆盖阶段 1–6 的页面与播放器）。本文与 `lib/app/theme/` 中的代码保持同步，修改任一方需同步另一方。
 
 ## 1. 设计原则
 
@@ -259,7 +259,7 @@ M3 表面使用约定：
 | 区域 | 规格 |
 |---|---|
 | 封面 | `coverSm` 48，圆角 10，`PlayerCover` 统一处理加载/失败占位 |
-| 标题 / UP 主 | `titleSmall` / `bodySmall onSurfaceVariant`，各单行省略，桌面最大宽 220；桌面端不响应点击（不再打开全屏详情页） |
+| 标题 / UP 主 | `titleSmall` / `bodySmall onSurfaceVariant`，各单行省略，桌面最大宽 220；点击封面/标题在移动端与桌面端均可打开全屏播放详情页 |
 | 进度条 | `PlayerProgress`，轨道 4px，默认不显示圆点，悬停/拖动时圆点 14px 淡入；两侧时间 `labelSmall` 等宽数字，右侧显示**总时长**（不是剩余时间，与 B 站/网易云一致） |
 | 播放顺序 | `PlayerPlaybackModeSelector`：单一按钮循环切换 顺序 → 随机 → 列表循环 → 单曲循环；随机 / 循环激活时图标 `accent` |
 | 上一首 / 下一首 | 图标 24，点击区 44 |
@@ -278,9 +278,9 @@ M3 表面使用约定：
 
 空闲态（无曲目）：标题「未在播放」+ 说明「从搜索或视频详情中选择音频开始播放」，封面为 `music_note` 占位，播放键置灰，其余按钮禁用；点击封面/标题无响应。
 
-### 8.2 移动全屏播放页
+### 8.2 全屏播放详情页（移动端 / 桌面端共用）
 
-**承载方式**：仅在移动端作为**根路由 push**（不带底部导航）打开，使用预测性返回；桌面端移除全屏歌曲详情页，播放控制、曲目信息与评论分别由底部播放栏、队列面板和视频详情页承担，避免重复。
+**承载方式**：移动端与桌面端均以**根路由 push** 打开全屏播放详情页（移动端不带底部导航，使用预测性返回，内容最大宽度 560 居中；桌面端由底部播放栏点击封面/标题打开，采用独立多栏布局：左栏 320–360px 封面与完整播放控制、中栏 300px 分 P 列表带搜索过滤（宽度 < 1120 或多 P 未命中三栏时合并为右侧「分 P 列表 / 评论」Tab）、右栏独立滚动的评论卡片；顶部提供队列按钮打开右侧 `endDrawer` 抽屉）。
 
 ```
 ┌──────────────────┐
@@ -382,7 +382,7 @@ M3 表面使用约定：
 | `PlayerVolumeControl` | 同上 | `volume`, `muted`, `onChanged?`, `onToggleMute?`, `width` |
 | `PlayerBar` | `player_bar.dart` | 见下 |
 
-**`PlayerBar` 接入约束**：纯展示组件，不引入 Riverpod/控制器；`const PlayerBar()` 表示空闲态。接入时在 `app_shell.dart` 用 `ConsumerWidget` 包装并传参（见 `player_binding.dart`）。`compact: true` 为移动端紧凑布局：高 64、封面 40、仅保留 播放/下一首，顶部 2px 细进度；点击封面/标题打开移动全屏播放页。`errorMessage` 非空时标题使用错误色并在桌面栏显示重试按钮。`coverHeroTag` 非空时封面参与 `Hero` 过渡。
+**`PlayerBar` 接入约束**：纯展示组件，不引入 Riverpod/控制器；`const PlayerBar()` 表示空闲态。接入时在 `app_shell.dart` 用 `ConsumerWidget` 包装并传参（见 `player_binding.dart`）。`compact: true` 为移动端紧凑布局：高 64、封面 40、仅保留 播放/下一首，顶部 2px 细进度；点击封面/标题打开全屏播放详情页。`errorMessage` 非空时标题使用错误色并在桌面栏显示重试按钮。`coverHeroTag` 非空时封面参与 `Hero` 过渡。
 
 ```dart
 PlayerBar(
@@ -408,7 +408,8 @@ PlayerBar(
 | 文件 | 职责 |
 |---|---|
 | `player_binding.dart` | `PlayerBinding`：把 `PlayerState` + `PlaybackCoordinator` 映射为可空回调；`PlaybackRepeatMode` ↔ `PlayerRepeatMode` 的唯一转换点；`watchPlayerBinding(ref)` 以流状态优先、控制器同步快照兜底 |
-| `now_playing_page.dart` | `NowPlayingView`：移动端全屏播放页内容，由移动外壳以根路由 push 承载 |
+| `now_playing_page.dart` | `NowPlayingView`：全屏播放详情页内容，移动端与桌面端外壳均以根路由 push 承载；窄屏使用移动端竖向滚动布局，宽屏切换为 `DesktopNowPlayingView` |
+| `now_playing_desktop.dart` | `DesktopNowPlayingView`：桌面端多栏播放详情页（左栏封面与播放控制、中栏可搜索分 P 列表、右栏独立评论区，中等宽度合并为双栏 Tab，队列使用右侧抽屉） |
 | `video_comments_panel.dart` | `DeferredVideoCommentsPanel` 懒加载评论区 + `VideoCommentsPanel`：只读 B 站评论区，游标分页加载评论与楼中楼预览；展示内联表情与 Unicode Emoji |
 | `comment_message_text.dart` | `CommentMessageText`：评论正文富文本，解析 `[表情名]` 为 B 站表情图片，失败回退文本并保留 Emoji |
 | `queue_panel.dart` | `QueuePanelBody` + `openQueueSheet(context)`：队列面板内容与移动端 Sheet |

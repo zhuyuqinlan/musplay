@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_tokens.dart';
+import '../../../core/utils/breakpoints.dart';
 import '../domain/playback_item.dart';
+import 'now_playing_desktop.dart';
 import 'player_binding.dart';
 import 'widgets/player_bar.dart' show formatClock;
 import 'widgets/player_controls.dart';
@@ -12,9 +14,9 @@ import 'widgets/player_cover.dart';
 import 'widgets/player_progress.dart';
 import 'widgets/video_comments_panel.dart';
 
-/// 移动端全屏播放页（docs/design.md 8.2）。
+/// 全屏播放详情页（docs/design.md 8.2）。
 ///
-/// 纯展示：由移动外壳以根路由 push 承载，桌面端只保留底部播放栏。
+/// 移动端与桌面端共用：由外壳以根路由 push 承载，队列面板通过底部 Sheet 打开。
 /// 「电台」取向：大面积留白 + 一枚清晰的封面 + 一条精确的进度条，不做模糊铺底。
 class NowPlayingView extends ConsumerStatefulWidget {
   const NowPlayingView({
@@ -75,6 +77,14 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final width = MediaQuery.sizeOf(context).width;
+
+    // 桌面宽屏使用多栏专用布局（封面控制 / 分 P 列表 / 独立评论栏）。
+    if (!AppBreakpoints.isCompact(width)) {
+      return DesktopNowPlayingView(
+        onClose: widget.onClose,
+        onOpenQueue: widget.onOpenQueue,
+      );
+    }
 
     // 播放错误时控制行仅保留上一首/下一首，便于跳过坏曲目。
     final showSecondaryControls = !binding.hasError;
@@ -322,7 +332,13 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
             ),
             child: SingleChildScrollView(
               controller: _scrollController,
-              child: body,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: body,
+                ),
+              ),
             ),
           ),
           // 顶栏：左侧「返回」；滚动后铺实底并置于内容之上，保证始终可辨。
@@ -629,10 +645,12 @@ class _RevealState extends State<_Reveal> {
   }
 
   void _sync() {
-    if (widget.revealed && !_shown) {
-      _timer?.cancel();
+    // 已显示或计时器已在等待时不再重建 Timer，避免播放进度刷新触发
+    // didUpdateWidget 把延迟动画无限推迟（控件一直 Opacity(0) 但占位还在）。
+    if (widget.revealed && !_shown && _timer == null) {
       _timer = Timer(Duration(milliseconds: 40 * widget.index), () {
-        if (mounted) setState(() => _shown = true);
+        _timer = null;
+        if (mounted && !_shown) setState(() => _shown = true);
       });
     }
   }
